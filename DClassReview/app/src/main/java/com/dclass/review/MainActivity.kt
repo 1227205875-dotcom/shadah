@@ -96,6 +96,9 @@ private fun loadLog(context: Context, date: String): DayLog {
 }
 
 private fun saveLog(context: Context, date: String, log: DayLog) {
+    val prefs = context.getSharedPreferences("dclass_daily", Context.MODE_PRIVATE)
+    val previous = prefs.getString("day_$date", null)
+    if (previous != null) prefs.edit().putString("revision_${date}_${System.currentTimeMillis()}", previous).apply()
     val o = JSONObject()
     o.put("mood", log.mood); o.put("indexChange", log.indexChange)
     o.put("turnoverAmount", log.turnoverAmount); o.put("advances", log.advances)
@@ -112,7 +115,7 @@ private fun saveLog(context: Context, date: String, log: DayLog) {
     val photos = JSONArray()
     log.photos.forEach { photos.put(it) }
     o.put("stocks", stocks); o.put("photos", photos)
-    context.getSharedPreferences("dclass_daily", Context.MODE_PRIVATE).edit().putString("day_$date", o.toString()).apply()
+    prefs.edit().putString("day_$date", o.toString()).apply()
 }
 
 @Composable
@@ -277,7 +280,6 @@ private fun DailyPage(
                             Text(file.name, fontSize = 11.sp, color = ink)
                             Text("已保存到本机", fontSize = 10.sp, color = muted)
                         }
-                        TextButton(onClick = { /* removal is intentionally explicit and local */ }) { Text("图片 ${index + 1}") }
                     }
                 }
                 if (photos.isEmpty()) Text("尚未上传截图", color = muted, fontSize = 12.sp)
@@ -300,6 +302,7 @@ private fun DailyPage(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StockEditor(index: Int, stock: StockLog, update: (StockLog) -> Unit, remove: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).background(pageBg, RoundedCornerShape(12.dp)).padding(10.dp)) {
