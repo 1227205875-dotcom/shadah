@@ -178,9 +178,9 @@ private fun DClassApp() {
     MaterialTheme(colorScheme = lightColorScheme(primary = accent, background = pageBg)) {
         Scaffold(containerColor = pageBg, bottomBar = {
             NavigationBar(containerColor = Color.White) {
-                listOf("每日复盘", "历史记录", "使用说明").forEachIndexed { i, label ->
+                listOf("每日复盘", "个股追踪", "历史记录", "使用说明").forEachIndexed { i, label ->
                     NavigationBarItem(selected = tab == i, onClick = { tab = i },
-                        icon = { Text(listOf("▤", "◷", "ⓘ")[i], fontSize = 18.sp) },
+                        icon = { Text(listOf("▤", "↗", "◷", "ⓘ")[i], fontSize = 18.sp) },
                         label = { Text(label, fontSize = 11.sp) })
                 }
             }
@@ -204,7 +204,8 @@ private fun DClassApp() {
                         saveMessage = "已保存至本机 · ${java.time.LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))}"
                     }, saveMessage
                 )
-                1 -> HistoryPage(Modifier.padding(padding), context) { date -> selectedDate = date; tab = 0 }
+                1 -> StockTrackPage(Modifier.padding(padding), context)
+                2 -> HistoryPage(Modifier.padding(padding), context) { date -> selectedDate = date; tab = 0 }
                 else -> HelpPage(Modifier.padding(padding))
             }
         }
@@ -418,6 +419,107 @@ private fun HistoryPage(modifier: Modifier, context: Context, open: (String) -> 
                     Text("市场：${log.mood.ifBlank { "未填写" }} · D类股票：${log.stocks.size}只 · 大盘截图：${log.marketPhotos.size}张 · 个股截图：${log.stocks.sumOf { it.photos.size }}张",
                         color = muted, fontSize = 12.sp)
                     TextButton(onClick = { open(date) }) { Text("打开当天记录") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StockTrackPage(modifier: Modifier, context: Context) {
+    val allRecords = remember {
+        context.getSharedPreferences("dclass_daily", Context.MODE_PRIVATE).all.keys
+            .filter { it.startsWith("day_") }
+            .map { it.removePrefix("day_") }
+            .sorted()
+            .flatMap { date -> loadLog(context, date).stocks.map { stock -> date to stock } }
+            .filter { (_, stock) -> stock.code.isNotBlank() || stock.name.isNotBlank() }
+    }
+    val grouped = remember(allRecords) {
+        allRecords.groupBy { (_, stock) -> stock.code.trim().ifBlank { stock.name.trim() }.uppercase() }
+            .toList().sortedByDescending { (_, records) -> records.maxOfOrNull { it.first } ?: "" }
+    }
+    var selectedKey by remember { mutableStateOf<String?>(null) }
+    val selected = grouped.firstOrNull { it.first == selectedKey }
+
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Column(Modifier.fillMaxWidth().background(Color.White).padding(18.dp)) {
+                Text("个股追踪总览", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = ink)
+                Text("按股票代码串联不同交易日的记录，观察形态与量价演变", fontSize = 12.sp, color = muted)
+            }
+        }
+        if (selected == null) {
+            item {
+                SectionCard("持续追踪的个股", "同一只股票跨日期自动归并；优先按代码识别") {
+                    Text("共追踪 ${grouped.size} 只 · 共 ${allRecords.size} 条日记录", color = muted, fontSize = 12.sp)
+                }
+            }
+            if (grouped.isEmpty()) item {
+                SectionCard("暂时没有可追踪的个股", "保存每日复盘并填写股票名称或代码后，这里会自动汇总") {
+                    Text("建议每天使用一致的股票代码，避免同一只股票被重复归档。", color = muted, fontSize = 12.sp)
+                }
+            }
+            itemsIndexed(grouped) { _, entry ->
+                val (key, records) = entry
+                val latest = records.maxByOrNull { it.first }
+                Card(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    onClick = { selectedKey = key }) {
+                    Column(Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(latest?.second?.name?.ifBlank { "未命名个股" } ?: "未命名个股",
+                                    fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ink)
+                                Text("${latest?.second?.code?.ifBlank { "无代码" } ?: "无代码"} · ${latest?.second?.dType ?: "待分类"}",
+                                    color = muted, fontSize = 11.sp)
+                            }
+                            Text("${records.size} 次记录", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("最近记录：${latest?.first ?: "--"}", color = muted, fontSize = 11.sp)
+                        Text("最新走势：${latest?.second?.trend?.ifBlank { "尚未填写" } ?: "尚未填写"}",
+                            color = ink, fontSize = 12.sp, maxLines = 2)
+                        Text("点击查看完整追踪时间线  ›", color = accent, fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
+        } else {
+            item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    TextButton(onClick = { selectedKey = null }) { Text("‹ 返回个股列表") }
+                    Text(selected.second.lastOrNull()?.second?.name?.ifBlank { "个股详情" } ?: "个股详情",
+                        fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ink)
+                    Text("代码：${selected.second.lastOrNull()?.second?.code ?: selected.first} · 历史记录：${selected.second.size} 次",
+                        color = muted, fontSize = 12.sp)
+                }
+            }
+            itemsIndexed(selected.second.sortedByDescending { it.first }) { _, record ->
+                val (date, stock) = record
+                SectionCard(date, "${stock.dType} · 当日个股跟踪") {
+                    Text("走势 / 形态变化", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = muted)
+                    Text(stock.trend.ifBlank { "未填写" }, color = ink, fontSize = 13.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("成交量：${stock.volume.ifBlank { "未填写" }}", color = ink, fontSize = 12.sp)
+                            Text("成交额：${stock.amount.ifBlank { "未填写" }}", color = ink, fontSize = 12.sp)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("换手率：${stock.turnover.ifBlank { "未填写" }}", color = ink, fontSize = 12.sp)
+                        }
+                    }
+                    Text("个人判断与风险", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = muted,
+                        modifier = Modifier.padding(top = 6.dp))
+                    Text(stock.judgment.ifBlank { "未填写" }, color = ink, fontSize = 13.sp)
+                    Text("下一交易日观察", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = muted,
+                        modifier = Modifier.padding(top = 6.dp))
+                    Text(stock.nextPlan.ifBlank { "未填写" }, color = ink, fontSize = 13.sp)
+                    if (stock.photos.isNotEmpty()) {
+                        Text("当日个股截图", fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 8.dp))
+                        PhotoGallery(stock.photos, "暂无截图")
+                    }
                 }
             }
         }
