@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101d1a">
+  <meta name="description" content="把目标变成每天的行动。支持每日习惯、每周目标、连续打卡和本地数据备份。">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <title>向上 · 自律打卡</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f3f5f1;
+      --card: #ffffff;
+      --ink: #17231f;
+      --muted: #7c8982;
+      --line: #e8ede8;
+      --green: #1c6b50;
+      --green-2: #2a8967;
+      --mint: #e5f4ec;
+      --gold: #d6a64b;
+      --danger: #bd5b52;
+      --shadow: 0 12px 36px rgba(25, 48, 38, .07);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--bg); scroll-behavior: smooth; }
+    body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .app { max-width: 720px; margin: 0 auto; min-height: 100vh; padding-bottom: calc(88px + var(--safe-bottom)); }
+    .topbar { padding: max(18px, env(safe-area-inset-top)) 20px 14px; display: flex; align-items: center; justify-content: space-between; }
+    .brand { display:flex; align-items:center; gap:10px; font-weight:800; letter-spacing:.3px; font-size:18px; }
+    .brand-mark { width:34px; height:34px; border-radius:12px; display:grid; place-items:center; color:#fff; background:linear-gradient(145deg,#347e61,#153f31); box-shadow:0 5px 14px #1c6b5033; }
+    .brand-mark svg { width:21px; height:21px; }
+    .top-date { font-size:12px; color:var(--muted); }
+    .page { display:none; padding: 0 16px 26px; animation:fade .18s ease; }
+    .page.active { display:block; }
+    @keyframes fade { from {opacity:.5; transform:translateY(4px)} to {opacity:1; transform:none} }
+    .hero { position:relative; overflow:hidden; border-radius:25px; padding:23px 21px 20px; color:#fff; background:linear-gradient(135deg,#193e31 0%,#205c46 58%,#267257 100%); box-shadow:0 17px 36px rgba(23,76,54,.18); }
+    .hero:after { content:""; position:absolute; width:210px; height:210px; right:-83px; top:-105px; border:1px solid #ffffff17; border-radius:50%; box-shadow:0 0 0 25px #ffffff08,0 0 0 50px #ffffff06; }
+    .hero-top { display:flex; justify-content:space-between; gap:16px; align-items:flex-start; position:relative; z-index:1; }
+    .eyebrow { font-size:11px; color:#b8d8c8; letter-spacing:2px; font-weight:700; }
+    .hero h1 { margin:7px 0 5px; font-size:23px; line-height:1.35; letter-spacing:.2px; }
+    .hero-sub { color:#d0e3d8; font-size:12px; line-height:1.6; }
+    .ring { width:88px; height:88px; flex:0 0 88px; display:grid; place-items:center; border-radius:50%; background:conic-gradient(#d4e9a9 var(--progress,0%),#ffffff26 0); position:relative; }
+    .ring:before { content:""; position:absolute; inset:7px; background:#20543f; border-radius:50%; }
+    .ring-inner { position:relative; z-index:1; text-align:center; }
+    .ring-number { font-size:22px; font-weight:800; line-height:1.1; }
+    .ring-label { margin-top:3px; font-size:10px; color:#cde2d5; }
+    .hero-stats { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; border-top:1px solid #ffffff20; margin-top:19px; padding-top:15px; position:relative; z-index:1; }
+    .hero-stat { min-width:0; }
+    .hero-stat strong { display:block; font-size:19px; font-weight:800; }
+    .hero-stat span { color:#c2d9cc; font-size:10px; }
+    .section-head { display:flex; align-items:center; justify-content:space-between; margin:24px 2px 12px; gap:12px; }
+    .section-title { font-size:16px; font-weight:800; letter-spacing:.2px; }
+    .section-hint { color:var(--muted); font-size:11px; margin-top:4px; }
+    .date-switch { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+    .icon-btn { border:1px solid var(--line); background:#fff; color:#52635a; width:29px; height:29px; border-radius:10px; display:grid; place-items:center; font-size:17px; }
+    .today-btn { border:0; color:var(--green); background:var(--mint); padding:7px 10px; border-radius:9px; font-size:11px; font-weight:700; }
+    .progress-line { height:6px; overflow:hidden; background:#e6ece7; border-radius:99px; margin:0 2px 13px; }
+    .progress-line > span { display:block; height:100%; width:0; background:linear-gradient(90deg,#3b9b71,#8fba6e); border-radius:99px; transition:width .25s ease; }
+    .group-label { margin:19px 3px 9px; color:#829087; letter-spacing:1.3px; font-size:10px; font-weight:800; display:flex; align-items:center; gap:8px; }
+    .group-label:after { content:""; height:1px; background:#e3e9e3; flex:1; }
+    .habit-list { display:grid; gap:8px; }
+    .habit { display:flex; align-items:center; gap:12px; background:var(--card); border:1px solid #edf0ec; border-radius:16px; padding:12px 13px; box-shadow:0 3px 12px rgba(24,49,36,.025); transition:transform .12s,border-color .15s,background .15s; min-height:62px; }
+    .habit:active { transform:scale(.99); }
+    .habit.done { border-color:#d3e9dc; background:#fbfefb; }
+    .check { width:25px; height:25px; flex:0 0 25px; border:1.7px solid #cbd5ce; border-radius:9px; display:grid; place-items:center; color:transparent; background:#fff; transition:all .15s; }
+    .habit.done .check { color:#fff; border-color:var(--green-2); background:var(--green-2); }
+    .check svg { width:15px; height:15px; }
+    .habit-main { flex:1; min-width:0; }
+    .habit-title { font-size:13px; line-height:1.45; font-weight:700; }
+    .habit-note { color:#93a097; font-size:10px; line-height:1.4; margin-top:3px; }
+    .habit.done .habit-title { color:#6e7e74; }
+    .habit-index { color:#b3beb6; font-size:10px; font-weight:700; margin-left:3px; }
+    .habit-action { border:0; background:transparent; color:#a3afa7; padding:6px; font-size:15px; }
+    .week-card { background:#fff; border:1px solid #e9eee9; border-radius:19px; padding:14px; box-shadow:0 4px 16px rgba(24,49,36,.03); }
+    .week-top { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; }
+    .week-title { font-size:13px; font-weight:800; }
+    .week-range { color:#9aa69e; font-size:10px; }
+    .week-progress { font-size:11px; color:var(--green); font-weight:800; }
+    .week-habit { display:flex; align-items:center; gap:10px; padding:10px 2px; border-top:1px solid #f0f3f0; }
+    .week-habit:first-of-type { border-top:0; }
+    .week-icon { width:31px; height:31px; border-radius:11px; background:#f0f5ef; display:grid; place-items:center; font-size:15px; flex:0 0 31px; }
+    .week-info { flex:1; min-width:0; }
+    .week-info strong { display:block; font-size:12px; }
+    .week-info small { display:block; color:#9aa69e; font-size:10px; margin-top:3px; }
+    .week-check { border:1px solid #d9e3db; border-radius:10px; background:#fff; color:#819087; padding:7px 10px; font-size:10px; font-weight:700; }
+    .week-check.done { color:#fff; border-color:var(--green); background:var(--green); }
+    .week-count { font-size:11px; color:var(--green); font-weight:800; white-space:nowrap; }
+    .quote { margin-top:17px; border-radius:16px; padding:15px; background:#ecf2eb; color:#456353; font-size:12px; line-height:1.7; }
+    .quote b { display:block; font-size:10px; letter-spacing:1px; color:#839a89; margin-bottom:3px; }
+    .bottom-nav { position:fixed; z-index:10; left:50%; transform:translateX(-50%); bottom:0; width:min(720px,100%); padding:9px 18px calc(9px + var(--safe-bottom)); border-top:1px solid #e7ece7; background:rgba(255,255,255,.94); backdrop-filter:blur(18px); display:grid; grid-template-columns:repeat(4,1fr); }
+    .nav-btn { border:0; background:transparent; color:#99a39c; display:flex; flex-direction:column; align-items:center; gap:4px; padding:5px 0; font-size:10px; font-weight:700; }
+    .nav-btn svg { width:20px; height:20px; }
+    .nav-btn.active { color:var(--green); }
+    .nav-btn.active .nav-icon-wrap { background:#e8f4ec; }
+    .nav-icon-wrap { width:37px; height:29px; display:grid; place-items:center; border-radius:12px; }
+    .stat-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-top:14px; }
+    .stat-card { background:#fff; border:1px solid #e9eee9; border-radius:17px; padding:15px; }
+    .stat-card span { color:#8a978f; font-size:10px; }
+    .stat-card strong { display:block; font-size:23px; margin-top:7px; }
+    .stat-card small { display:block; color:#a4aea7; font-size:10px; margin-top:3px; }
+    .chart-card { margin-top:12px; padding:17px 14px 13px; border:1px solid #e9eee9; border-radius:18px; background:#fff; }
+    .chart-title { font-weight:800; font-size:13px; }
+    .chart-sub { font-size:10px; color:#9aa69e; margin-top:4px; }
+    .bars { display:grid; grid-template-columns:repeat(7,1fr); gap:10px; align-items:end; height:126px; margin-top:14px; }
+    .bar-col { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:6px; }
+    .bar-value { color:#84938a; font-size:9px; }
+    .bar-track { width:100%; height:88px; background:#f0f4f0; border-radius:7px; display:flex; align-items:flex-end; overflow:hidden; }
+    .bar-fill { width:100%; min-height:2px; background:linear-gradient(180deg,#8fbd86,#398a68); border-radius:7px; }
+    .bar-day { color:#8b988f; font-size:9px; }
+    .settings-card { background:#fff; border:1px solid #e9eee9; border-radius:17px; padding:15px; margin-top:12px; }
+    .settings-card h3 { font-size:13px; margin:0 0 7px; }
+    .settings-card p { margin:0; color:#87948c; font-size:11px; line-height:1.65; }
+    .setting-row { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid #f0f3f0; }
+    .setting-row:last-child { border-bottom:0; }
+    .setting-row strong { display:block; font-size:12px; }
+    .setting-row small { color:#97a29b; display:block; font-size:10px; margin-top:3px; }
+    .pill-btn { border:0; border-radius:11px; background:#eaf4ed; color:#246b4e; padding:9px 12px; font-size:11px; font-weight:800; white-space:nowrap; }
+    .pill-btn.secondary { background:#f1f3f1; color:#5e6b63; }
+    .pill-btn.danger { background:#fbefed; color:var(--danger); }
+    .add-fab { position:fixed; z-index:9; right:max(22px,calc((100vw - 680px)/2)); bottom:calc(82px + var(--safe-bottom)); width:48px; height:48px; border:0; border-radius:17px; color:#fff; background:var(--green); box-shadow:0 8px 20px #1c6b5040; font-size:25px; display:none; }
+    .add-fab.visible { display:block; }
+    .modal-backdrop { position:fixed; z-index:30; inset:0; background:#14251d70; display:none; align-items:flex-end; justify-content:center; padding:14px; }
+    .modal-backdrop.show { display:flex; }
+    .modal { width:min(520px,100%); background:#fff; border-radius:22px; padding:20px; box-shadow:0 20px 70px #14251d30; animation:slideup .2s ease; margin-bottom:var(--safe-bottom); }
+    @keyframes slideup { from {transform:translateY(20px);opacity:.5} to {transform:none;opacity:1} }
+    .modal-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }
+    .modal-head h3 { margin:0; font-size:16px; }
+    .modal-close { border:0; background:#f1f4f1; border-radius:10px; width:30px; height:30px; color:#637168; }
+    .field { margin-top:12px; }
+    .field label { display:block; font-size:11px; font-weight:700; color:#69786f; margin-bottom:7px; }
+    .field input,.field select { width:100%; border:1px solid #dfe7e0; background:#fbfcfb; border-radius:12px; padding:12px; color:var(--ink); outline:none; font-size:13px; }
+    .field input:focus,.field select:focus { border-color:#6cab8a; box-shadow:0 0 0 3px #e7f3eb; }
+    .modal-submit { width:100%; margin-top:18px; border:0; border-radius:13px; background:var(--green); color:#fff; padding:13px; font-weight:800; font-size:13px; }
+    .toast { position:fixed; z-index:40; bottom:calc(94px + var(--safe-bottom)); left:50%; transform:translate(-50%,12px); opacity:0; pointer-events:none; background:#213d30; color:#fff; border-radius:12px; padding:10px 14px; font-size:11px; box-shadow:0 7px 20px #14251d30; transition:all .2s; white-space:nowrap; }
+    .toast.show { opacity:1; transform:translate(-50%,0); }
+    .empty { color:#98a49c; font-size:11px; text-align:center; padding:18px; }
+    .small-note { color:#98a49c; font-size:10px; line-height:1.6; margin:10px 3px 0; }
+    .history-day { display:flex; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid #eff2ef; }
+    .history-date { width:80px; flex:0 0 80px; font-size:11px; font-weight:700; }
+    .history-bar { height:7px; background:#edf2ed; border-radius:9px; flex:1; overflow:hidden; }
+    .history-bar span { display:block; height:100%; background:#5d9a76; border-radius:9px; }
+    .history-pct { width:34px; text-align:right; color:#7c8c82; font-size:10px; }
+    .reflection-card { background:#fff; border:1px solid #e9eee9; border-radius:17px; padding:15px; margin-top:12px; }
+    .reflection-card h3 { margin:0 0 7px; font-size:13px; }
+    .reflection-card p { margin:0 0 10px; color:#8a978f; font-size:11px; line-height:1.6; }
+    .reflection-card textarea { width:100%; min-height:82px; resize:vertical; border:1px solid #e3eae4; background:#fbfcfb; border-radius:12px; padding:11px; color:var(--ink); font:inherit; font-size:12px; outline:none; }
+    .reflection-card textarea:focus { border-color:#6cab8a; }
+    .report-line { display:flex; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid #eff2ef; font-size:12px; }
+    .report-line:last-child { border-bottom:0; }
+    .report-line strong { color:var(--green); }
+    .reminder-input { border:1px solid #dfe7e0; background:#fbfcfb; border-radius:10px; padding:8px; color:var(--ink); }
+    @media (min-width:600px) { .page { padding-left:22px; padding-right:22px; } .topbar { padding-left:24px; padding-right:24px; } .hero { padding:27px 25px 22px; } .habit-list { grid-template-columns:1fr 1fr; } }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M5 21h14"/><path d="M7 6c2-3 8-3 10 0"/></svg></div><span>向上 · 自律打卡</span></div>
+    <div class="top-date" id="topDate"></div>
+  </header>
+
+  <main>
+    <section class="page active" id="page-home">
+      <div class="hero">
+        <div class="hero-top">
+          <div><div class="eyebrow">MAKE EVERY DAY COUNT</div><h1 id="heroGreeting">今天，也向前一步。</h1><div class="hero-sub" id="heroSub">自律不是一时的热血，而是每天兑现承诺。</div></div>
+          <div class="ring" id="progressRing"><div class="ring-inner"><div class="ring-number" id="progressNumber">0%</div><div class="ring-label">今日完成</div></div></div>
+        </div>
+        <div class="hero-stats">
+          <div class="hero-stat"><strong id="doneCount">0/20</strong><span>今日完成</span></div>
+          <div class="hero-stat"><strong id="streakCount">0天</strong><span>连续达标</span></div>
+          <div class="hero-stat"><strong id="gymCount">0/4</strong><span>本周健身</span></div>
+        </div>
+      </div>
+
+      <div class="section-head">
+        <div><div class="section-title">每日习惯</div><div class="section-hint">一点点完成，日复一日变强。</div></div>
+        <div class="date-switch"><button class="icon-btn" id="prevDay" aria-label="前一天">‹</button><span id="selectedDateLabel"></span><button class="icon-btn" id="nextDay" aria-label="后一天">›</button><button class="today-btn" id="goToday">今天</button></div>
+      </div>
+      <div class="progress-line"><span id="dailyProgressBar"></span></div>
+      <div id="dailyHabits"></div>
+
+      <div class="section-head"><div><div class="section-title">本周目标</div><div class="section-hint" id="weekRangeLabel">把重要的事推进一格。</div></div><div class="week-progress" id="weeklySummary">0/5 完成</div></div>
+      <div class="week-card"><div id="weeklyHabits"></div></div>
+      <div class="quote"><b>今日提醒 · 记住这句话</b>不要等状态来了才开始。先行动，状态会跟上。</div>
+    </section>
+
+    <section class="page" id="page-stats">
+      <div class="section-head" style="margin-top:8px"><div><div class="section-title">行动数据</div><div class="section-hint">看见自己的进步，而不是凭感觉评价自己。</div></div></div>
+      <div class="stat-grid">
+        <div class="stat-card"><span>累计完成打卡</span><strong id="totalChecks">0</strong><small>从第一次记录开始</small></div>
+        <div class="stat-card"><span>当前连续达标</span><strong id="currentStreak">0天</strong><small>每日习惯完成率 ≥ 70%</small></div>
+        <div class="stat-card"><span>本周平均完成率</span><strong id="weekAverage">0%</strong><small>按每天的打卡完成比例</small></div>
+        <div class="stat-card"><span>本周健身次数</span><strong id="weekGym">0/4</strong><small>完成 4 次达成周目标</small></div>
+      </div>
+      <div class="chart-card"><div class="chart-title">最近 7 天</div><div class="chart-sub">每日习惯完成比例</div><div class="bars" id="weekChart"></div></div>
+      <div class="settings-card"><h3>最近记录</h3><div id="recentHistory"></div></div>
+      <p class="small-note">连续达标按“当天完成至少 70% 的每日习惯”计算。数据只保存在当前手机/浏览器中。</p>
+    </section>
+
+    <section class="page" id="page-review">
+      <div class="section-head" style="margin-top:8px"><div><div class="section-title">早晚复盘</div><div class="section-hint">每天花两分钟，整理方向，不追求写得漂亮。</div></div></div>
+      <div class="reflection-card"><h3>☀️ 早间计划</h3><p>今天最重要的一件事是什么？我准备先做哪一步？</p><textarea id="morningNote" maxlength="800" placeholder="写下今天最重要的事……"></textarea></div>
+      <div class="reflection-card"><h3>🌙 晚间复盘</h3><p>今天做成了什么？有什么需要调整？明天先做什么？</p><textarea id="eveningNote" maxlength="800" placeholder="记录今天的行动与收获……"></textarea><button class="pill-btn" id="saveReflection" style="margin-top:10px">保存今日复盘</button></div>
+      <div class="section-head"><div><div class="section-title">本月自律报告</div><div class="section-hint" id="monthLabel">本月行动概览</div></div><button class="today-btn" id="shareReport">复制报告</button></div>
+      <div class="settings-card"><div class="report-line"><span>每日习惯平均完成率</span><strong id="monthRate">0%</strong></div><div class="report-line"><span>达标天数（≥70%）</span><strong id="monthGoodDays">0 天</strong></div><div class="report-line"><span>健身房打卡</span><strong id="monthGym">0 次</strong></div><div class="report-line"><span>累计完成打卡</span><strong id="monthChecks">0 项</strong></div><div class="report-line"><span>复盘记录</span><strong id="monthReviews">0 天</strong></div></div>
+      <p class="small-note">报告按本月自然日统计。复盘内容仅保存在当前手机/浏览器中。</p>
+    </section>
+
+    <section class="page" id="page-settings">
+      <div class="section-head" style="margin-top:8px"><div><div class="section-title">设置与备份</div><div class="section-hint">把记录留在自己手里。</div></div></div>
+      <div class="settings-card">
+        <h3>我的习惯</h3><p>添加适合自己的每日或每周目标。自定义习惯可以随时删除。</p>
+        <div id="customHabitList"></div>
+        <button class="pill-btn" style="margin-top:12px" id="openAddHabit">＋ 添加一个习惯</button>
+      </div>
+      <div class="settings-card">
+        <h3>每日提醒</h3>
+        <div class="setting-row"><div><strong>早间提醒</strong><small>提醒自己先完成最重要的一步</small></div><input class="reminder-input" type="time" id="morningReminder" value="08:00" aria-label="早间提醒时间"></div>
+        <div class="setting-row"><div><strong>晚间提醒</strong><small>提醒自己打卡并完成复盘</small></div><input class="reminder-input" type="time" id="eveningReminder" value="21:00" aria-label="晚间提醒时间"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="pill-btn" id="saveReminders">保存提醒时间</button><button class="pill-btn secondary" id="enableNotifications">开启系统通知</button></div>
+        <p class="small-note">提醒仅在 App 打开时触发；关闭 App 后不会在后台准时弹出。安卓系统闹钟可设为更可靠的备用提醒。</p>
+      </div>
+      <div class="settings-card">
+        <h3>数据管理</h3>
+        <div class="setting-row"><div><strong>导出打卡数据</strong><small>备份为 JSON 文件，可转移或留档。</small></div><button class="pill-btn" id="exportData">导出备份</button></div>
+        <div class="setting-row"><div><strong>导入打卡数据</strong><small>从之前导出的 JSON 文件恢复记录。</small></div><button class="pill-btn secondary" id="importDataBtn">选择文件</button><input type="file" id="importDataInput" accept="application/json,.json" hidden></div>
+        <div class="setting-row"><div><strong>清空所有打卡记录</strong><small>删除本机数据，此操作不可撤销。</small></div><button class="pill-btn danger" id="clearData">清空记录</button></div>
+      </div>
+      <div class="settings-card"><h3>使用说明</h3><p>① 每日习惯按自然日记录；② 健身房按每天勾选，自动统计本周次数；③ 其他周目标每周勾选一次；④ 数据保存在本机浏览器，不会自动上传云端。建议每周导出一次备份。</p></div>
+      <div class="settings-card"><h3>关于这份清单</h3><p>内容根据你提供的图片整理。第 13 条原图后半句被遮挡，暂按“不喝酒 / 不吸烟”设置；第 25 条结尾被截断，应用中只保留清晰可辨的“把开始的事做完”，副说明为便于打卡的归纳表述。所有习惯名称都可以自行调整或删除自定义项。</p></div>
+      <p class="small-note">向上 · 自律打卡 v1.1 · 离线优先</p>
+    </section>
+  </main>
+
+  <button class="add-fab" id="fabAdd" aria-label="添加习惯">＋</button>
+  <nav class="bottom-nav" aria-label="主导航">
+    <button class="nav-btn active" data-page="home"><span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></span>今日打卡</button>
+    <button class="nav-btn" data-page="review"><span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h10"/><path d="m17 17 2 2 4-4"/></svg></span>复盘报告</button>
+    <button class="nav-btn" data-page="stats"><span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M4 19h17"/><path d="M8 15v-4M13 15V7M18 15V3"/></svg></span>数据统计</button>
+    <button class="nav-btn" data-page="settings"><span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.1 1.9-1.8 1.8-1.9-1.1-.1-.1a7.9 7.9 0 0 1-1.7.7l-.1.1-.5 2.1h-2.6l-.5-2.1-.1-.1a7.9 7.9 0 0 1-1.7-.7l-.1.1-1.9 1.1-1.8-1.8 1.1-1.9.1-.1a7.9 7.9 0 0 1-.7-1.7l-.1-.1L2.5 12v-2.6l2.1-.5.1-.1a7.9 7.9 0 0 1 .7-1.7l-.1-.1-1.1-1.9L6 3.3l1.9 1.1.1.1a7.9 7.9 0 0 1 1.7-.7l.1-.1.5-2.1h2.6l.5 2.1.1.1a7.9 7.9 0 0 1 1.7.7l.1-.1 1.9-1.1 1.8 1.8-1.1 1.9-.1.1a7.9 7.9 0 0 1 .7 1.7l.1.1 2.1.5V12l-2.1.5-.1.1a7.9 7.9 0 0 1-.7 1.7Z" transform="translate(0 1) scale(.9)"/></svg></span>设置</button>
+  </nav>
+</div>
+
+<div class="modal-backdrop" id="habitModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal">
+    <div class="modal-head"><h3 id="modalTitle">添加一个习惯</h3><button class="modal-close" id="closeModal" aria-label="关闭">×</button></div>
+    <form id="habitForm">
+      <div class="field"><label for="habitName">习惯名称</label><input id="habitName" maxlength="35" placeholder="例如：练习英语 30 分钟" required></div>
+      <div class="field"><label for="habitCadence">打卡频率</label><select id="habitCadence"><option value="daily">每天</option><option value="weekly">每周一次</option></select></div>
+      <button class="modal-submit" type="submit">保存习惯</button>
+    </form>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+  const STORAGE_KEY = 'xiangshang_habit_tracker_v1';
+  const dailyDefaults = [
+    {id:'d1',n:1,t:'不看色情内容',note:'守住注意力与自我边界',g:'自律与边界'},
+    {id:'d2',n:2,t:'不手淫',note:'按自己的目标管理冲动',g:'自律与边界'},
+    {id:'d3',n:3,t:'每天祈祷',note:'留一点安静时间',g:'身心底盘'},
+    {id:'d5',n:5,t:'早上洗冷水澡',note:'循序渐进，注意身体感受',g:'身心底盘'},
+    {id:'d7',n:7,t:'睡足 7–8 小时',note:'优先保证睡眠质量',g:'身心底盘'},
+    {id:'d8',n:8,t:'健康饮食',note:'少吃垃圾食品，注意蛋白质摄入',g:'身心底盘'},
+    {id:'d9',n:9,t:'阅读 20 页以上',note:'持续输入，积累认知',g:'成长与事业'},
+    {id:'d10',n:10,t:'每晚写日记',note:'记录行动、复盘得失',g:'成长与事业'},
+    {id:'d11',n:11,t:'社交媒体控制在 30 分钟内',note:'减少无意识刷手机',g:'自律与边界'},
+    {id:'d12',n:12,t:'学习一项高价值技能',note:'每天留出专注练习时间',g:'成长与事业'},
+    {id:'d13',n:13,t:'不喝酒 / 不吸烟',note:'原图后半句被遮挡，按常见表述整理',g:'身心底盘'},
+    {id:'d15',n:15,t:'靠自律行动，而不是靠一时动力',note:'先行动，再等待状态',g:'自律与边界'},
+    {id:'d16',n:16,t:'日出前起床，把第一小时过好',note:'给清晨留出完整、不被打扰的时间',g:'身心底盘'},
+    {id:'d17',n:17,t:'拒绝消耗时间和尊严的含糊应承',note:'清晰表达边界',g:'自律与边界'},
+    {id:'d18',n:18,t:'少说多做，用结果说话',note:'减少解释，增加实际行动',g:'成长与事业'},
+    {id:'d19',n:19,t:'对自己守信，就像对别人守信一样',note:'答应自己的事，也认真兑现',g:'自律与边界'},
+    {id:'d20',n:20,t:'训练身体，主动承受适度不适',note:'量力而行，循序渐进',g:'身心底盘'},
+    {id:'d21',n:21,t:'建立安静、固定的晨间习惯',note:'让一天有一个稳定的开始',g:'身心底盘'},
+    {id:'d24',n:24,t:'保护自己的注意力',note:'把精力留给真正重要的事',g:'自律与边界'},
+    {id:'d25',n:25,t:'把开始的事做完',note:'对已经开始的事情负责到底',g:'成长与事业'}
+  ];
+  const weeklyDefaults = [
+    {id:'w4',n:4,t:'去健身房 4 次',note:'每次训练后，在当天的每日习惯中勾选“健身”',icon:'🏋️',type:'gym',target:4},
+    {id:'w6',n:6,t:'推进稳定收入来源',note:'本周至少完成一项具体行动',icon:'💼'},
+    {id:'w14',n:14,t:'记录本周收支',note:'回顾收入、支出与储蓄',icon:'📒'},
+    {id:'w22',n:22,t:'清理消耗自己的应用和关系',note:'减少让自己停滞的人或事',icon:'🧹'},
+    {id:'w23',n:23,t:'用完成的行动衡量进步',note:'做一次每周复盘',icon:'🎯'}
+  ];
+  const today = new Date();
+  const localDate = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const parseDate = key => { const [y,m,d]=key.split('-').map(Number); return new Date(y,m-1,d,12); };
+  const addDays = (key, amount) => { const d=parseDate(key); d.setDate(d.getDate()+amount); return localDate(d); };
+  const weekStart = key => { const d=parseDate(key); const day=(d.getDay()+6)%7; d.setDate(d.getDate()-day); return localDate(d); };
+  const weekDays = key => Array.from({length:7},(_,i)=>addDays(weekStart(key),i));
+  const formatDate = key => { const d=parseDate(key); return `${d.getMonth()+1}月${d.getDate()}日`; };
+  const weekday = key => ['日','一','二','三','四','五','六'][parseDate(key).getDay()];
+  const escapeHtml = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const emptyState = () => ({version:2,checks:{},weekly:{},custom:[],reflections:{},reminders:{morning:'08:00',evening:'21:00'}});
+  let state = loadState();
+  let selectedDate = localDate(today);
+  let toastTimer;
+  function loadState(){
+    try { const raw=localStorage.getItem(STORAGE_KEY); if(!raw) return emptyState(); const data=JSON.parse(raw); if(!data || typeof data!=='object') return emptyState(); return {version:2,checks:data.checks||{},weekly:data.weekly||{},custom:Array.isArray(data.custom)?data.custom:[],reflections:data.reflections||{},reminders:data.reminders||{morning:'08:00',evening:'21:00'}}; }
+    catch(e){ return emptyState(); }
+  }
+  function save(){ try { localStorage.setItem(STORAGE_KEY,JSON.stringify(state)); } catch(e){ showToast('保存失败：请检查手机存储空间'); } }
+  function allDaily(){ return dailyDefaults.concat(state.custom.filter(x=>x.cadence==='daily').map(x=>({...x,g:'我的习惯'}))); }
+  function allWeekly(){ return weeklyDefaults.concat(state.custom.filter(x=>x.cadence==='weekly').map(x=>({...x,icon:'✨'}))); }
+  function isDone(id,date=selectedDate){ return !!(state.checks[date]&&state.checks[date][id]); }
+  function setDone(id,done,date=selectedDate){ state.checks[date]=state.checks[date]||{}; if(done) state.checks[date][id]=true; else delete state.checks[date][id]; if(!Object.keys(state.checks[date]).length) delete state.checks[date]; save(); render(); }
+  function isWeeklyDone(id,week=weekStart(selectedDate)){ return !!(state.weekly[week]&&state.weekly[week][id]); }
+  function setWeeklyDone(id,done){ const wk=weekStart(selectedDate); state.weekly[wk]=state.weekly[wk]||{}; if(done) state.weekly[wk][id]=true; else delete state.weekly[wk][id]; if(!Object.keys(state.weekly[wk]).length) delete state.weekly[wk]; save(); render(); }
+  function gymDoneCount(week){ return weekDays(week).filter(day=>isDone('gym',day)).length; }
+  function dailyCount(date){ const all=allDaily(); return {done:all.filter(h=>isDone(h.id,date)).length,total:all.length}; }
+  function dailyRate(date){ const {done,total}=dailyCount(date); return total?done/total:0; }
+  function getStreak(){ let cursor=localDate(today); let count=0; if(dailyRate(cursor)<.7) cursor=addDays(cursor,-1); for(let i=0;i<3650;i++){ if(dailyRate(cursor)>=.7){count++;cursor=addDays(cursor,-1);} else break; } return count; }
+  function totalChecks(){ let total=0; Object.values(state.checks).forEach(day=>{total+=Object.values(day).filter(Boolean).length;}); Object.values(state.weekly).forEach(w=>{total+=Object.values(w).filter(Boolean).length;}); return total; }
+  function showToast(message){ const el=document.getElementById('toast'); el.textContent=message; el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),2100); }
+
+  function renderReview(){
+    const key=localDate(today), note=state.reflections[key]||{};
+    document.getElementById('morningNote').value=note.morning||'';
+    document.getElementById('eveningNote').value=note.evening||'';
+    const y=today.getFullYear(), m=today.getMonth(), first=localDate(new Date(y,m,1)), last=localDate(new Date(y,m+1,0));
+    const days=Array.from({length:parseDate(last).getDate()},(_,i)=>addDays(first,i)).filter(d=>d<=key);
+    const avg=Math.round(days.reduce((a,d)=>a+dailyRate(d),0)/Math.max(1,days.length)*100);
+    const good=days.filter(d=>dailyRate(d)>=.7).length;
+    const gym=days.reduce((a,d)=>a+(isDone('gym',d)?1:0),0);
+    const checks=days.reduce((a,d)=>a+dailyCount(d).done,0);
+    const reviews=days.filter(d=>{const n=state.reflections[d]||{};return !!((n.morning||'').trim()||(n.evening||'').trim());}).length;
+    document.getElementById('monthLabel').textContent=`${y}年${m+1}月 · 截至${today.getDate()}日`;
+    document.getElementById('monthRate').textContent=avg+'%';
+    document.getElementById('monthGoodDays').textContent=good+' 天';
+    document.getElementById('monthGym').textContent=gym+' 次';
+    document.getElementById('monthChecks').textContent=checks+' 项';
+    document.getElementById('monthReviews').textContent=reviews+' 天';
+  }
+  function render(){
+    const date=selectedDate, todayKey=localDate(today), {done,total}=dailyCount(date), pct=total?Math.round(done/total*100):0, wk=weekStart(date), gym=gymDoneCount(wk), weekly=allWeekly(), weeklyDone=weekly.filter(h=>h.type==='gym'?gym>=4:isWeeklyDone(h.id,wk)).length;
+    document.getElementById('topDate').textContent=`${today.getFullYear()} 年 · ${today.getMonth()+1} 月`;
+    document.getElementById('heroGreeting').textContent=date===todayKey?'今天，也向前一步。':`${formatDate(date)}，继续向前。`;
+    document.getElementById('heroSub').textContent=pct===100?'漂亮，今天的承诺全部兑现。':`完成 ${done} 项，还有 ${total-done} 项可以继续努力。`;
+    document.getElementById('progressNumber').textContent=pct+'%';
+    document.getElementById('progressRing').style.setProperty('--progress',pct+'%');
+    document.getElementById('doneCount').textContent=`${done}/${total}`;
+    document.getElementById('streakCount').textContent=getStreak()+'天';
+    document.getElementById('gymCount').textContent=`${gym}/4`;
+    document.getElementById('selectedDateLabel').textContent=`${formatDate(date)} 周${weekday(date)}`;
+    document.getElementById('dailyProgressBar').style.width=pct+'%';
+    document.getElementById('nextDay').disabled=date>=todayKey;
+    document.getElementById('nextDay').style.opacity=date>=todayKey?'.35':'1';
+    const groups=['身心底盘','成长与事业','自律与边界','我的习惯'];
+    const dailyEl=document.getElementById('dailyHabits');
+    dailyEl.innerHTML=groups.map(group=>{
+      const habits=allDaily().filter(h=>h.g===group);
+      if(!habits.length) return '';
+      return `<div class="group-label">${escapeHtml(group)}</div><div class="habit-list">${habits.map(h=>{
+        const doneFlag=isDone(h.id,date);
+        return `<div class="habit ${doneFlag?'done':''}" data-toggle="${escapeHtml(h.id)}"><div class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></div><div class="habit-main"><div class="habit-title">${h.n?`<span class="habit-index">${h.n.toString().padStart(2,'0')}</span> `:''}${escapeHtml(h.t)}</div><div class="habit-note">${escapeHtml(h.note||'')}</div></div>${h.custom?'<button class="habit-action" data-delete="'+escapeHtml(h.id)+'" aria-label="删除习惯">⋯</button>':''}</div>`;
+      }).join('')}</div>`;
+    }).join('');
+    document.getElementById('weekRangeLabel').textContent=`${formatDate(wk)} – ${formatDate(addDays(wk,6))} · 每周复盘一次`;
+    document.getElementById('weeklySummary').textContent=`${weeklyDone}/${weekly.length} 完成`;
+    document.getElementById('weeklyHabits').innerHTML=weekly.map(h=>{
+      if(h.type==='gym') { const gymToday=isDone('gym',date); return `<div class="week-habit"><div class="week-icon">${h.icon}</div><div class="week-info"><strong>${escapeHtml(h.t)}</strong><small>本周累计 ${gym}/4 次 · 仅在实际训练日打卡</small></div><button class="week-check ${gymToday?'done':''}" data-gym-toggle>${gymToday?'今日已练':'今日健身打卡'}</button></div><div class="progress-line" style="margin:0 0 8px 43px;width:calc(100% - 43px)"><span style="width:${Math.min(100,gym/4*100)}%"></span></div>`; }
+      const checked=isWeeklyDone(h.id,wk);
+      return `<div class="week-habit"><div class="week-icon">${h.icon||'✨'}</div><div class="week-info"><strong>${escapeHtml(h.t)}</strong><small>${escapeHtml(h.note||'本周完成一次即可')}</small></div><button class="week-check ${checked?'done':''}" data-week-toggle="${escapeHtml(h.id)}">${checked?'已完成':'完成打卡'}</button></div>`;
+    }).join('');
+    renderStats(); renderCustomList(); renderReview();
+  }
+  function renderStats(){
+    const streak=getStreak(), wk=weekStart(localDate(today)), days=weekDays(localDate(today)), all=allDaily();
+    const elapsedDays=days.filter(d=>d<=localDate(today)); const avg=Math.round(elapsedDays.reduce((s,d)=>s+dailyRate(d),0)/Math.max(1,elapsedDays.length)*100);
+    document.getElementById('totalChecks').textContent=totalChecks();
+    document.getElementById('currentStreak').textContent=streak+'天';
+    document.getElementById('weekAverage').textContent=avg+'%';
+    document.getElementById('weekGym').textContent=`${gymDoneCount(wk)}/4`;
+    document.getElementById('weekChart').innerHTML=days.map(d=>{ const rate=dailyRate(d), p=Math.round(rate*100); return `<div class="bar-col"><span class="bar-value">${p}%</span><div class="bar-track"><div class="bar-fill" style="height:${p}%"></div></div><span class="bar-day">${weekday(d)}</span></div>`; }).join('');
+    const recent=Array.from({length:7},(_,i)=>addDays(localDate(today),-i));
+    document.getElementById('recentHistory').innerHTML=recent.map(d=>{ const c=dailyCount(d), p=c.total?Math.round(c.done/c.total*100):0; return `<div class="history-day"><div class="history-date">${formatDate(d)} 周${weekday(d)}</div><div class="history-bar"><span style="width:${p}%"></span></div><div class="history-pct">${p}%</div></div>`; }).join('');
+  }
+  function renderCustomList(){
+    const el=document.getElementById('customHabitList');
+    if(!state.custom.length){el.innerHTML='<div class="empty">还没有自定义习惯，添加一个小目标吧。</div>';return;}
+    el.innerHTML=state.custom.map(h=>`<div class="setting-row"><div><strong>${escapeHtml(h.t)}</strong><small>${h.cadence==='daily'?'每日习惯':'每周目标'}</small></div><button class="pill-btn danger" data-delete="${escapeHtml(h.id)}">删除</button></div>`).join('');
+  }
+
+  document.addEventListener('click',e=>{
+    const nav=e.target.closest('[data-page]');
+    if(nav){ const page=nav.dataset.page; document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page)); document.querySelectorAll('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.page===page)); document.getElementById('fabAdd').classList.toggle('visible',page==='settings'); window.scrollTo({top:0,behavior:'smooth'}); return; }
+    const habit=e.target.closest('[data-toggle]');
+    if(habit){ if(e.target.closest('[data-delete]')) return; const id=habit.dataset.toggle; setDone(id,!isDone(id)); return; }
+    const gym=e.target.closest('[data-gym-toggle]');
+    if(gym){setDone('gym',!isDone('gym',selectedDate));return;}
+    const weekly=e.target.closest('[data-week-toggle]');
+    if(weekly){const id=weekly.dataset.weekToggle;setWeeklyDone(id,!isWeeklyDone(id));return;}
+    const del=e.target.closest('[data-delete]');
+    if(del){const id=del.dataset.delete; if(!confirm('确定删除这个自定义习惯吗？历史打卡记录不会自动删除。'))return; state.custom=state.custom.filter(h=>h.id!==id);save();render();showToast('已删除自定义习惯');return;}
+  });
+  document.getElementById('prevDay').addEventListener('click',()=>{selectedDate=addDays(selectedDate,-1);render();});
+  document.getElementById('nextDay').addEventListener('click',()=>{if(selectedDate<localDate(today)){selectedDate=addDays(selectedDate,1);render();}});
+  document.getElementById('goToday').addEventListener('click',()=>{selectedDate=localDate(today);render();});
+  function openModal(){document.getElementById('habitModal').classList.add('show');setTimeout(()=>document.getElementById('habitName').focus(),80);}
+  function closeModal(){document.getElementById('habitModal').classList.remove('show');document.getElementById('habitForm').reset();}
+  document.getElementById('openAddHabit').addEventListener('click',openModal);
+  document.getElementById('fabAdd').addEventListener('click',openModal);
+  document.getElementById('closeModal').addEventListener('click',closeModal);
+  document.getElementById('habitModal').addEventListener('click',e=>{if(e.target.id==='habitModal')closeModal();});
+  document.getElementById('habitForm').addEventListener('submit',e=>{e.preventDefault(); const name=document.getElementById('habitName').value.trim(); if(!name)return; const cadence=document.getElementById('habitCadence').value; state.custom.push({id:'c'+Date.now().toString(36),t:name,n:null,note:cadence==='daily'?'每天完成一次':'本周完成一次',cadence,custom:true});save();closeModal();render();showToast('新习惯已添加');});
+
+  document.getElementById('saveReflection').addEventListener('click',()=>{const key=localDate(today);state.reflections=state.reflections||{};state.reflections[key]={morning:document.getElementById('morningNote').value.trim(),evening:document.getElementById('eveningNote').value.trim()};save();renderReview();showToast('今日复盘已保存');});
+  document.getElementById('saveReminders').addEventListener('click',()=>{state.reminders={morning:document.getElementById('morningReminder').value||'08:00',evening:document.getElementById('eveningReminder').value||'21:00'};save();showToast('提醒时间已保存');});
+  document.getElementById('enableNotifications').addEventListener('click',async()=>{if(!('Notification' in window)){showToast('当前浏览器不支持系统通知');return;}const p=await Notification.requestPermission();showToast(p==='granted'?'系统通知已开启':'未获得通知权限');});
+  document.getElementById('shareReport').addEventListener('click',async()=>{const txt=`向上·${today.getFullYear()}年${today.getMonth()+1}月自律报告\n每日习惯平均完成率：${document.getElementById('monthRate').textContent}\n达标天数：${document.getElementById('monthGoodDays').textContent}\n健身房打卡：${document.getElementById('monthGym').textContent}\n累计完成：${document.getElementById('monthChecks').textContent}\n复盘记录：${document.getElementById('monthReviews').textContent}`;if(window.AndroidApp){AndroidApp.copyText(txt);return;}try{await navigator.clipboard.writeText(txt);showToast('月度报告已复制');}catch(e){showToast('复制不可用，请截图保存报告');}});
+  document.getElementById('exportData').addEventListener('click',()=>{const json=JSON.stringify({...state,exportedAt:new Date().toISOString()},null,2);const filename=`向上打卡备份-${localDate(today)}.json`;if(window.AndroidApp){AndroidApp.saveBackup(filename,json);return;}const blob=new Blob([json],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);showToast('备份文件已生成');});
+  document.getElementById('importDataBtn').addEventListener('click',()=>document.getElementById('importDataInput').click());
+  document.getElementById('importDataInput').addEventListener('change',async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;try{const data=JSON.parse(await file.text());if(!data||typeof data!=='object'||!data.checks||!data.weekly||!Array.isArray(data.custom))throw new Error('格式不正确');if(!confirm('导入将覆盖当前手机里的打卡数据，确定继续吗？'))return;state={version:2,checks:data.checks,weekly:data.weekly,custom:data.custom,reflections:data.reflections||{},reminders:data.reminders||{morning:'08:00',evening:'21:00'}};save();render();showToast('数据恢复成功');}catch(err){showToast('导入失败：文件格式不正确');}finally{e.target.value='';}});
+  document.getElementById('clearData').addEventListener('click',()=>{if(!confirm('确定清空全部打卡记录和自定义习惯吗？此操作不可撤销。'))return;state=emptyState();save();selectedDate=localDate(today);render();showToast('本机记录已清空');});
+  render();
+  document.getElementById('morningReminder').value=(state.reminders||{}).morning||'08:00';
+  document.getElementById('eveningReminder').value=(state.reminders||{}).evening||'21:00';
+  function checkReminders(){const now=new Date(), hhmm=now.toTimeString().slice(0,5), day=localDate(now);const reminders=state.reminders||{};[['morning','☀️ 早间计划','先完成今天最重要的一件事。'],['evening','🌙 晚间复盘','记得完成今日打卡，并写下简单复盘。']].forEach(([key,title,body])=>{if(hhmm===(reminders[key]||'')&&localStorage.getItem('xiangshang_reminder_'+key)!==day){localStorage.setItem('xiangshang_reminder_'+key,day);showToast(title+'：'+body);if('Notification' in window&&Notification.permission==='granted'){try{new Notification(title,{body});}catch(e){}}}});}
+  checkReminders(); window.setInterval(checkReminders,20000);
+  if('serviceWorker' in navigator && location.protocol.startsWith('http')) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+})();
+</script>
+</body>
+</html>
