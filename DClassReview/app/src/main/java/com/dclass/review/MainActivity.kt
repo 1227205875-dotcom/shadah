@@ -47,7 +47,8 @@ data class StockLog(
     val amount: String = "",
     val turnover: String = "",
     val judgment: String = "",
-    val nextPlan: String = ""
+    val nextPlan: String = "",
+    val photos: List<String> = emptyList()
 )
 
 data class DayLog(
@@ -63,7 +64,7 @@ data class DayLog(
     val weakBoards: String = "",
     val daySummary: String = "",
     val stocks: List<StockLog> = emptyList(),
-    val photos: List<String> = emptyList(),
+    val marketPhotos: List<String> = emptyList(),
     val savedAt: String = ""
 )
 
@@ -84,14 +85,15 @@ private fun loadLog(context: Context, date: String): DayLog {
             val s = stocksJson.getJSONObject(i)
             StockLog(s.optString("name"), s.optString("code"), s.optString("dType", "待分类"),
                 s.optString("trend"), s.optString("volume"), s.optString("amount"),
-                s.optString("turnover"), s.optString("judgment"), s.optString("nextPlan"))
+                s.optString("turnover"), s.optString("judgment"), s.optString("nextPlan"),
+                (s.optJSONArray("photos") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } })
         }
-        val photosJson = o.optJSONArray("photos") ?: JSONArray()
-        val photos = (0 until photosJson.length()).map { photosJson.getString(it) }
+        val marketPhotosJson = o.optJSONArray("marketPhotos") ?: o.optJSONArray("photos") ?: JSONArray()
+        val marketPhotos = (0 until marketPhotosJson.length()).map { marketPhotosJson.getString(it) }
         DayLog(o.optString("mood"), o.optString("indexChange"), o.optString("turnoverAmount"),
             o.optString("advances"), o.optString("declines"), o.optString("limitUp"),
             o.optString("limitDown"), o.optString("marketNote"), o.optString("strongBoards"),
-            o.optString("weakBoards"), o.optString("daySummary"), stocks, photos, o.optString("savedAt"))
+            o.optString("weakBoards"), o.optString("daySummary"), stocks, marketPhotos, o.optString("savedAt"))
     }.getOrDefault(DayLog())
 }
 
@@ -110,11 +112,12 @@ private fun saveLog(context: Context, date: String, log: DayLog) {
     log.stocks.forEach { s ->
         stocks.put(JSONObject().put("name", s.name).put("code", s.code).put("dType", s.dType)
             .put("trend", s.trend).put("volume", s.volume).put("amount", s.amount)
-            .put("turnover", s.turnover).put("judgment", s.judgment).put("nextPlan", s.nextPlan))
+            .put("turnover", s.turnover).put("judgment", s.judgment).put("nextPlan", s.nextPlan)
+            .put("photos", JSONArray().also { a -> s.photos.forEach { a.put(it) } }))
     }
-    val photos = JSONArray()
-    log.photos.forEach { photos.put(it) }
-    o.put("stocks", stocks); o.put("photos", photos)
+    val marketPhotos = JSONArray()
+    log.marketPhotos.forEach { marketPhotos.put(it) }
+    o.put("stocks", stocks); o.put("marketPhotos", marketPhotos)
     prefs.edit().putString("day_$date", o.toString()).apply()
 }
 
@@ -135,7 +138,7 @@ private fun DClassApp() {
     var weakBoards by remember { mutableStateOf("") }
     var daySummary by remember { mutableStateOf("") }
     val stocks = remember { mutableStateListOf<StockLog>() }
-    val photos = remember { mutableStateListOf<String>() }
+    val marketPhotos = remember { mutableStateListOf<String>() }
     var saveMessage by remember { mutableStateOf("") }
 
     fun applyLog(log: DayLog) {
@@ -144,19 +147,32 @@ private fun DClassApp() {
         limitDown = log.limitDown; marketNote = log.marketNote; strongBoards = log.strongBoards
         weakBoards = log.weakBoards; daySummary = log.daySummary
         stocks.clear(); stocks.addAll(log.stocks)
-        photos.clear(); photos.addAll(log.photos)
+        marketPhotos.clear(); marketPhotos.addAll(log.marketPhotos)
     }
     LaunchedEffect(selectedDate) { applyLog(loadLog(context, selectedDate)); saveMessage = "" }
 
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
+    var stockPhotoTarget by remember { mutableIntStateOf(-1) }
+    val marketPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
         uris.forEach { uri ->
             runCatching {
                 val dir = File(context.filesDir, "daily_photos").apply { mkdirs() }
-                val file = File(dir, "${selectedDate}_${System.currentTimeMillis()}_${photos.size}.jpg")
+                val file = File(dir, "${selectedDate}_market_${System.currentTimeMillis()}_${marketPhotos.size}.jpg")
                 context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
-                if (file.exists() && file.length() > 0) photos.add(file.absolutePath)
+                if (file.exists() && file.length() > 0) marketPhotos.add(file.absolutePath)
             }
         }
+    }
+    val stockPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
+        val target = stockPhotoTarget
+        if (target in stocks.indices) uris.forEach { uri ->
+            runCatching {
+                val dir = File(context.filesDir, "daily_photos").apply { mkdirs() }
+                val file = File(dir, "${selectedDate}_stock_${target}_${System.currentTimeMillis()}_${stocks[target].photos.size}.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+                if (file.exists() && file.length() > 0) stocks[target] = stocks[target].copy(photos = stocks[target].photos + file.absolutePath)
+            }
+        }
+        stockPhotoTarget = -1
     }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = accent, background = pageBg)) {
@@ -176,14 +192,15 @@ private fun DClassApp() {
                     turnoverAmount, { turnoverAmount = it }, advances, { advances = it },
                     declines, { declines = it }, limitUp, { limitUp = it }, limitDown, { limitDown = it },
                     marketNote, { marketNote = it }, strongBoards, { strongBoards = it },
-                    weakBoards, { weakBoards = it }, stocks, photos, daySummary, { daySummary = it },
+                    weakBoards, { weakBoards = it }, stocks, marketPhotos, daySummary, { daySummary = it },
                     { stocks.add(StockLog()) }, { i -> if (i in stocks.indices) stocks.removeAt(i) },
                     { i, s -> if (i in stocks.indices) stocks[i] = s },
-                    { photoPicker.launch("image/*") },
+                    { marketPhotoPicker.launch("image/*") },
+                    { index -> if (index in stocks.indices) { stockPhotoTarget = index; stockPhotoPicker.launch("image/*") } },
                     {
                         saveLog(context, selectedDate, DayLog(mood, indexChange, turnoverAmount, advances,
                             declines, limitUp, limitDown, marketNote, strongBoards, weakBoards, daySummary,
-                            stocks.toList(), photos.toList()))
+                            stocks.toList(), marketPhotos.toList()))
                         saveMessage = "已保存至本机 · ${java.time.LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))}"
                     }, saveMessage
                 )
@@ -207,9 +224,9 @@ private fun DailyPage(
     marketNote: String, setMarketNote: (String) -> Unit,
     strongBoards: String, setStrongBoards: (String) -> Unit,
     weakBoards: String, setWeakBoards: (String) -> Unit,
-    stocks: List<StockLog>, photos: List<String>, daySummary: String, setDaySummary: (String) -> Unit,
+    stocks: List<StockLog>, marketPhotos: List<String>, daySummary: String, setDaySummary: (String) -> Unit,
     addStock: () -> Unit, removeStock: (Int) -> Unit, updateStock: (Int, StockLog) -> Unit,
-    addPhotos: () -> Unit, save: () -> Unit, saveMessage: String
+    addMarketPhotos: () -> Unit, addStockPhotos: (Int) -> Unit, save: () -> Unit, saveMessage: String
 ) {
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -246,6 +263,11 @@ private fun DailyPage(
                     Field("跌停家数", limitDown, setLimitDown, Modifier.weight(1f))
                 }
                 Field("市场温度补充判断", marketNote, setMarketNote, Modifier.fillMaxWidth(), "例如：缩量反弹、普涨但持续性一般……", 3)
+                Divider(Modifier.padding(vertical = 8.dp))
+                Text("大盘走势截图", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = ink)
+                Text("指数分时、上证/深证走势、市场全景等集中放在这里", fontSize = 11.sp, color = muted)
+                OutlinedButton(onClick = addMarketPhotos, modifier = Modifier.fillMaxWidth()) { Text("+ 上传大盘截图") }
+                PhotoGallery(marketPhotos, "暂未上传大盘截图")
             }
         }
         item {
@@ -259,30 +281,11 @@ private fun DailyPage(
         item {
             SectionCard("03  当日 D 类个股与量价", "一天可添加多只股票；每只股票单独记录") {
                 stocks.forEachIndexed { index, stock ->
-                    StockEditor(index, stock, { updateStock(index, it) }, { removeStock(index) })
+                    StockEditor(index, stock, { updateStock(index, it) }, { removeStock(index) }, { addStockPhotos(index) })
                 }
                 OutlinedButton(onClick = addStock, modifier = Modifier.fillMaxWidth()) {
                     Text("+ 添加一只 D 类股票")
                 }
-            }
-        }
-        item {
-            SectionCard("04  当日走势截图", "支持一次选择多张图片；图片复制到 App 私有目录") {
-                OutlinedButton(onClick = addPhotos, modifier = Modifier.fillMaxWidth()) {
-                    Text("+ 上传大盘、板块或个股截图")
-                }
-                photos.forEachIndexed { index, path ->
-                    val file = File(path)
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val bitmap = remember(path) { if (file.exists()) BitmapFactory.decodeFile(path)?.asImageBitmap() else null }
-                        if (bitmap != null) Image(bitmap, null, Modifier.size(64.dp))
-                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                            Text(file.name, fontSize = 11.sp, color = ink)
-                            Text("已保存到本机", fontSize = 10.sp, color = muted)
-                        }
-                    }
-                }
-                if (photos.isEmpty()) Text("尚未上传截图", color = muted, fontSize = 12.sp)
             }
         }
         item {
@@ -304,7 +307,7 @@ private fun DailyPage(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StockEditor(index: Int, stock: StockLog, update: (StockLog) -> Unit, remove: () -> Unit) {
+private fun StockEditor(index: Int, stock: StockLog, update: (StockLog) -> Unit, remove: () -> Unit, addPhotos: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).background(pageBg, RoundedCornerShape(12.dp)).padding(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("股票 ${index + 1}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -333,6 +336,34 @@ private fun StockEditor(index: Int, stock: StockLog, update: (StockLog) -> Unit,
         Field("换手率 / 变化", stock.turnover, { update(stock.copy(turnover = it)) }, Modifier.fillMaxWidth(), "如 5.2%，较均值上升")
         Field("个人判断与风险", stock.judgment, { update(stock.copy(judgment = it)) }, Modifier.fillMaxWidth(), "有利因素、风险、关键支撑压力位", 3)
         Field("下一交易日观察", stock.nextPlan, { update(stock.copy(nextPlan = it)) }, Modifier.fillMaxWidth(), "需要验证什么？什么情况代表形态失效？", 2)
+        Divider(Modifier.padding(vertical = 8.dp))
+        Text("这只股票的走势截图", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = ink)
+        Text("日K、分时、成交量等图片只归档在这只股票下面", fontSize = 11.sp, color = muted)
+        OutlinedButton(onClick = addPhotos, modifier = Modifier.fillMaxWidth()) { Text("+ 上传本股截图") }
+        PhotoGallery(stock.photos, "暂未上传该股截图")
+    }
+}
+
+@Composable
+private fun PhotoGallery(paths: List<String>, emptyText: String) {
+    if (paths.isEmpty()) {
+        Text(emptyText, color = muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 6.dp))
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            paths.chunked(2).forEach { rowPaths ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    rowPaths.forEach { path ->
+                        val file = File(path)
+                        val bitmap = remember(path) { if (file.exists()) BitmapFactory.decodeFile(path)?.asImageBitmap() else null }
+                        Column(Modifier.weight(1f).background(Color.White, RoundedCornerShape(8.dp)).padding(4.dp)) {
+                            if (bitmap != null) Image(bitmap, null, Modifier.fillMaxWidth().height(112.dp))
+                            Text(file.name, fontSize = 9.sp, color = muted, maxLines = 1)
+                        }
+                    }
+                    if (rowPaths.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
     }
 }
 
@@ -384,7 +415,7 @@ private fun HistoryPage(modifier: Modifier, context: Context, open: (String) -> 
                 colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(14.dp)) {
                     Text(date, fontWeight = FontWeight.Bold)
-                    Text("市场：${log.mood.ifBlank { "未填写" }} · D类股票：${log.stocks.size}只 · 截图：${log.photos.size}张",
+                    Text("市场：${log.mood.ifBlank { "未填写" }} · D类股票：${log.stocks.size}只 · 大盘截图：${log.marketPhotos.size}张 · 个股截图：${log.stocks.sumOf { it.photos.size }}张",
                         color = muted, fontSize = 12.sp)
                     TextButton(onClick = { open(date) }) { Text("打开当天记录") }
                 }
@@ -407,7 +438,7 @@ private fun HelpPage(modifier: Modifier) {
                 listOf("1. 先记录大盘温度与主要指数、成交额、涨跌家数。",
                     "2. 分别填写大涨板块 TOP5 和大跌板块 TOP5。",
                     "3. 添加当天需要观察的 D 类股票，记录走势、量价、判断和失效条件。",
-                    "4. 上传大盘、板块和个股截图，并写下次日观察重点。",
+                    "4. 在大盘温度模块上传大盘截图，在每只 D 类股票下上传对应个股截图。",
                     "5. 点击保存当天复盘；以后从历史记录按日期回看。").forEach {
                     Text(it, fontSize = 13.sp, color = ink, modifier = Modifier.padding(vertical = 5.dp))
                 }
