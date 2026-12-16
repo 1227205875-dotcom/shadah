@@ -463,9 +463,9 @@ private fun StockTrackPage(modifier: Modifier, context: Context) {
             itemsIndexed(grouped) { _, entry ->
                 val (key, records) = entry
                 val latest = records.maxByOrNull { it.first }
-                Card(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    onClick = { selectedKey = key }) {
+                Card(onClick = { selectedKey = key },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White)) {
                     Column(Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
