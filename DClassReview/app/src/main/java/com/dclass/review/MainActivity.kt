@@ -1,254 +1,419 @@
 package com.dclass.review
 
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Canvas
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
+private val ink = Color(0xFF17212B)
+private val muted = Color(0xFF718096)
+private val pageBg = Color(0xFFF3F5F7)
+private val accent = Color(0xFF2868C7)
 private val red = Color(0xFFD94B4B)
 private val green = Color(0xFF159B75)
-private val muted = Color(0xFF718096)
-private val ink = Color(0xFF17212B)
-private val bg = Color(0xFFF4F6F8)
+private val dateFmt = DateTimeFormatter.ISO_LOCAL_DATE
 
-data class Stock(val code: String, val name: String, val kind: String, val pct: String, val volume: String)
-private val samples = listOf(
-    Stock("600171", "上海贝岭", "D5 · 涨停后量价跟踪", "+2.36%", "放量 1.8 倍"),
-    Stock("300604", "长川科技", "D4 · 底部横盘突破", "+1.42%", "温和放量"),
-    Stock("688372", "伟测科技", "D3 · 下降楔形", "-0.86%", "缩量整理"),
-    Stock("300766", "每日互动", "D1 · 突发异动", "+3.10%", "放量 1.5 倍")
+data class StockLog(
+    val name: String = "",
+    val code: String = "",
+    val dType: String = "待分类",
+    val trend: String = "",
+    val volume: String = "",
+    val amount: String = "",
+    val turnover: String = "",
+    val judgment: String = "",
+    val nextPlan: String = ""
+)
+
+data class DayLog(
+    val mood: String = "",
+    val indexChange: String = "",
+    val turnoverAmount: String = "",
+    val advances: String = "",
+    val declines: String = "",
+    val limitUp: String = "",
+    val limitDown: String = "",
+    val marketNote: String = "",
+    val strongBoards: String = "",
+    val weakBoards: String = "",
+    val daySummary: String = "",
+    val stocks: List<StockLog> = emptyList(),
+    val photos: List<String> = emptyList(),
+    val savedAt: String = ""
 )
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { App() }
+        setContent { DClassApp() }
     }
 }
 
+private fun loadLog(context: Context, date: String): DayLog {
+    val raw = context.getSharedPreferences("dclass_daily", Context.MODE_PRIVATE).getString("day_$date", null)
+        ?: return DayLog()
+    return runCatching {
+        val o = JSONObject(raw)
+        val stocksJson = o.optJSONArray("stocks") ?: JSONArray()
+        val stocks = (0 until stocksJson.length()).map { i ->
+            val s = stocksJson.getJSONObject(i)
+            StockLog(s.optString("name"), s.optString("code"), s.optString("dType", "待分类"),
+                s.optString("trend"), s.optString("volume"), s.optString("amount"),
+                s.optString("turnover"), s.optString("judgment"), s.optString("nextPlan"))
+        }
+        val photosJson = o.optJSONArray("photos") ?: JSONArray()
+        val photos = (0 until photosJson.length()).map { photosJson.getString(it) }
+        DayLog(o.optString("mood"), o.optString("indexChange"), o.optString("turnoverAmount"),
+            o.optString("advances"), o.optString("declines"), o.optString("limitUp"),
+            o.optString("limitDown"), o.optString("marketNote"), o.optString("strongBoards"),
+            o.optString("weakBoards"), o.optString("daySummary"), stocks, photos, o.optString("savedAt"))
+    }.getOrDefault(DayLog())
+}
+
+private fun saveLog(context: Context, date: String, log: DayLog) {
+    val o = JSONObject()
+    o.put("mood", log.mood); o.put("indexChange", log.indexChange)
+    o.put("turnoverAmount", log.turnoverAmount); o.put("advances", log.advances)
+    o.put("declines", log.declines); o.put("limitUp", log.limitUp); o.put("limitDown", log.limitDown)
+    o.put("marketNote", log.marketNote); o.put("strongBoards", log.strongBoards)
+    o.put("weakBoards", log.weakBoards); o.put("daySummary", log.daySummary)
+    o.put("savedAt", java.time.LocalDateTime.now().toString())
+    val stocks = JSONArray()
+    log.stocks.forEach { s ->
+        stocks.put(JSONObject().put("name", s.name).put("code", s.code).put("dType", s.dType)
+            .put("trend", s.trend).put("volume", s.volume).put("amount", s.amount)
+            .put("turnover", s.turnover).put("judgment", s.judgment).put("nextPlan", s.nextPlan))
+    }
+    val photos = JSONArray()
+    log.photos.forEach { photos.put(it) }
+    o.put("stocks", stocks); o.put("photos", photos)
+    context.getSharedPreferences("dclass_daily", Context.MODE_PRIVATE).edit().putString("day_$date", o.toString()).apply()
+}
+
 @Composable
-private fun App() {
-    var page by remember { mutableIntStateOf(0) }
-    var focus by remember { mutableStateOf(samples.first()) }
-    var watch by remember { mutableStateOf(samples) }
-    var memo by remember { mutableStateOf("") }
-    var add by remember { mutableStateOf(false) }
-    var code by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF246BCE))) {
-        Scaffold(containerColor = bg, bottomBar = {
+private fun DClassApp() {
+    val context = LocalContext.current
+    var tab by remember { mutableIntStateOf(0) }
+    var selectedDate by remember { mutableStateOf(LocalDate.now().format(dateFmt)) }
+    var mood by remember { mutableStateOf("") }
+    var indexChange by remember { mutableStateOf("") }
+    var turnoverAmount by remember { mutableStateOf("") }
+    var advances by remember { mutableStateOf("") }
+    var declines by remember { mutableStateOf("") }
+    var limitUp by remember { mutableStateOf("") }
+    var limitDown by remember { mutableStateOf("") }
+    var marketNote by remember { mutableStateOf("") }
+    var strongBoards by remember { mutableStateOf("") }
+    var weakBoards by remember { mutableStateOf("") }
+    var daySummary by remember { mutableStateOf("") }
+    val stocks = remember { mutableStateListOf<StockLog>() }
+    val photos = remember { mutableStateListOf<String>() }
+    var saveMessage by remember { mutableStateOf("") }
+
+    fun applyLog(log: DayLog) {
+        mood = log.mood; indexChange = log.indexChange; turnoverAmount = log.turnoverAmount
+        advances = log.advances; declines = log.declines; limitUp = log.limitUp
+        limitDown = log.limitDown; marketNote = log.marketNote; strongBoards = log.strongBoards
+        weakBoards = log.weakBoards; daySummary = log.daySummary
+        stocks.clear(); stocks.addAll(log.stocks)
+        photos.clear(); photos.addAll(log.photos)
+    }
+    LaunchedEffect(selectedDate) { applyLog(loadLog(context, selectedDate)); saveMessage = "" }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
+        uris.forEach { uri ->
+            runCatching {
+                val dir = File(context.filesDir, "daily_photos").apply { mkdirs() }
+                val file = File(dir, "${selectedDate}_${System.currentTimeMillis()}_${photos.size}.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+                if (file.exists() && file.length() > 0) photos.add(file.absolutePath)
+            }
+        }
+    }
+
+    MaterialTheme(colorScheme = lightColorScheme(primary = accent, background = pageBg)) {
+        Scaffold(containerColor = pageBg, bottomBar = {
             NavigationBar(containerColor = Color.White) {
-                listOf("首页", "市场", "发现", "跟踪", "报告").forEachIndexed { i, s ->
-                    NavigationBarItem(selected = page == i, onClick = { page = i },
-                        icon = { Text(listOf("⌂", "▥", "⌕", "◷", "▤")[i]) },
-                        label = { Text(s, fontSize = 11.sp) })
+                listOf("每日复盘", "历史记录", "使用说明").forEachIndexed { i, label ->
+                    NavigationBarItem(selected = tab == i, onClick = { tab = i },
+                        icon = { Text(listOf("▤", "◷", "ⓘ")[i], fontSize = 18.sp) },
+                        label = { Text(label, fontSize = 11.sp) })
                 }
             }
-        }) { pad ->
-            Column(Modifier.fillMaxSize().padding(pad)) {
-                when (page) {
-                    0 -> Home(watch) { focus = it; page = 3 }
-                    1 -> Market()
-                    2 -> Discover { add = true }
-                    3 -> Track(focus, watch, memo, { memo = it }, { focus = it })
-                    else -> Reports()
-                }
+        }) { padding ->
+            when (tab) {
+                0 -> DailyPage(
+                    Modifier.padding(padding), selectedDate, { selectedDate = it },
+                    mood, { mood = it }, indexChange, { indexChange = it },
+                    turnoverAmount, { turnoverAmount = it }, advances, { advances = it },
+                    declines, { declines = it }, limitUp, { limitUp = it }, limitDown, { limitDown = it },
+                    marketNote, { marketNote = it }, strongBoards, { strongBoards = it },
+                    weakBoards, { weakBoards = it }, stocks, photos, daySummary, { daySummary = it },
+                    { stocks.add(StockLog()) }, { i -> if (i in stocks.indices) stocks.removeAt(i) },
+                    { i, s -> if (i in stocks.indices) stocks[i] = s },
+                    { photoPicker.launch("image/*") },
+                    {
+                        saveLog(context, selectedDate, DayLog(mood, indexChange, turnoverAmount, advances,
+                            declines, limitUp, limitDown, marketNote, strongBoards, weakBoards, daySummary,
+                            stocks.toList(), photos.toList()))
+                        saveMessage = "已保存至本机 · ${java.time.LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))}"
+                    }, saveMessage
+                )
+                1 -> HistoryPage(Modifier.padding(padding), context) { date -> selectedDate = date; tab = 0 }
+                else -> HelpPage(Modifier.padding(padding))
             }
         }
-        if (add) AlertDialog(onDismissRequest = { add = false }, title = { Text("加入跟踪股票") },
-            text = { Column {
-                OutlinedTextField(code, { code = it }, label = { Text("股票代码") }, singleLine = true)
-                OutlinedTextField(name, { name = it }, label = { Text("股票名称") }, singleLine = true)
-                Text("当前版本行情为演示占位。", color = muted, fontSize = 12.sp)
-            } },
-            confirmButton = { TextButton(onClick = {
-                if (code.isNotBlank() && name.isNotBlank()) {
-                    val s = Stock(code, name, "待分类", "--", "待更新")
-                    watch = listOf(s) + watch; focus = s
-                }
-                code = ""; name = ""; add = false
-            }) { Text("添加") } },
-            dismissButton = { TextButton(onClick = { add = false }) { Text("取消") } })
     }
 }
 
 @Composable
-private fun Head(title: String, sub: String) {
-    Column(Modifier.fillMaxWidth().background(Color.White).padding(18.dp)) {
-        Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ink)
-        Text(sub, fontSize = 12.sp, color = muted)
+private fun DailyPage(
+    modifier: Modifier, date: String, setDate: (String) -> Unit,
+    mood: String, setMood: (String) -> Unit,
+    indexChange: String, setIndexChange: (String) -> Unit,
+    turnoverAmount: String, setTurnoverAmount: (String) -> Unit,
+    advances: String, setAdvances: (String) -> Unit,
+    declines: String, setDeclines: (String) -> Unit,
+    limitUp: String, setLimitUp: (String) -> Unit,
+    limitDown: String, setLimitDown: (String) -> Unit,
+    marketNote: String, setMarketNote: (String) -> Unit,
+    strongBoards: String, setStrongBoards: (String) -> Unit,
+    weakBoards: String, setWeakBoards: (String) -> Unit,
+    stocks: List<StockLog>, photos: List<String>, daySummary: String, setDaySummary: (String) -> Unit,
+    addStock: () -> Unit, removeStock: (Int) -> Unit, updateStock: (Int, StockLog) -> Unit,
+    addPhotos: () -> Unit, save: () -> Unit, saveMessage: String
+) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Column(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 18.dp, vertical = 16.dp)) {
+                Text("D类每日复盘", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = ink)
+                Text("一天一页 · 市场、板块、个股、量价与截图", fontSize = 12.sp, color = muted)
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { runCatching { setDate(LocalDate.parse(date).minusDays(1).format(dateFmt)) } }) { Text("‹") }
+                    Text(date, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = { runCatching { setDate(LocalDate.parse(date).plusDays(1).format(dateFmt)) } }) { Text("›") }
+                    TextButton(onClick = { setDate(LocalDate.now().format(dateFmt)) }) { Text("今天") }
+                }
+            }
+        }
+        item {
+            SectionCard("01  大盘温度", "记录当日市场整体状态") {
+                Text("市场状态", color = muted, fontSize = 12.sp)
+                FlowRowCompat {
+                    listOf("冰点", "偏冷", "震荡", "偏热", "亢奋").forEach { label ->
+                        FilterChip(selected = mood == label, onClick = { setMood(label) }, label = { Text(label) })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("主要指数涨跌幅", indexChange, setIndexChange, Modifier.weight(1f), "如 +0.8%")
+                    Field("两市成交额", turnoverAmount, setTurnoverAmount, Modifier.weight(1f), "亿元")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("上涨家数", advances, setAdvances, Modifier.weight(1f))
+                    Field("下跌家数", declines, setDeclines, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("涨停家数", limitUp, setLimitUp, Modifier.weight(1f))
+                    Field("跌停家数", limitDown, setLimitDown, Modifier.weight(1f))
+                }
+                Field("市场温度补充判断", marketNote, setMarketNote, Modifier.fillMaxWidth(), "例如：缩量反弹、普涨但持续性一般……", 3)
+            }
+        }
+        item {
+            SectionCard("02  大涨与大跌板块", "强弱板块分别记录，建议按排名填写") {
+                Field("大涨板块 TOP5", strongBoards, setStrongBoards, Modifier.fillMaxWidth(),
+                    "板块｜涨幅｜涨停数｜领涨股｜持续性", 5)
+                Field("大跌板块 TOP5", weakBoards, setWeakBoards, Modifier.fillMaxWidth(),
+                    "板块｜跌幅｜领跌股｜下跌原因", 5)
+            }
+        }
+        item {
+            SectionCard("03  当日 D 类个股与量价", "一天可添加多只股票；每只股票单独记录") {
+                stocks.forEachIndexed { index, stock ->
+                    StockEditor(index, stock, { updateStock(index, it) }, { removeStock(index) })
+                }
+                OutlinedButton(onClick = addStock, modifier = Modifier.fillMaxWidth()) {
+                    Text("+ 添加一只 D 类股票")
+                }
+            }
+        }
+        item {
+            SectionCard("04  当日走势截图", "支持一次选择多张图片；图片复制到 App 私有目录") {
+                OutlinedButton(onClick = addPhotos, modifier = Modifier.fillMaxWidth()) {
+                    Text("+ 上传大盘、板块或个股截图")
+                }
+                photos.forEachIndexed { index, path ->
+                    val file = File(path)
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val bitmap = remember(path) { if (file.exists()) BitmapFactory.decodeFile(path)?.asImageBitmap() else null }
+                        if (bitmap != null) Image(bitmap, null, Modifier.size(64.dp))
+                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                            Text(file.name, fontSize = 11.sp, color = ink)
+                            Text("已保存到本机", fontSize = 10.sp, color = muted)
+                        }
+                        TextButton(onClick = { /* removal is intentionally explicit and local */ }) { Text("图片 ${index + 1}") }
+                    }
+                }
+                if (photos.isEmpty()) Text("尚未上传截图", color = muted, fontSize = 12.sp)
+            }
+        }
+        item {
+            SectionCard("05  当日总结与次日计划", "保留当时的原始判断，后续复核不覆盖") {
+                Field("今日核心判断 / 经验总结", daySummary, setDaySummary, Modifier.fillMaxWidth(),
+                    "今天市场给了什么信号？D类走势有哪些变化？哪些判断需要后续验证？", 5)
+            }
+        }
+        item {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Button(onClick = save, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("保存当天复盘", fontSize = 16.sp) }
+                if (saveMessage.isNotBlank()) Text(saveMessage, color = green, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("记录保存在本机。当前版本不自动获取行情；市场数据与个股量价由你手动填写。", color = muted,
+                    fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
     }
 }
+
 @Composable
-private fun CardBox(content: @Composable ColumnScope.() -> Unit) {
+private fun StockEditor(index: Int, stock: StockLog, update: (StockLog) -> Unit, remove: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).background(pageBg, RoundedCornerShape(12.dp)).padding(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("股票 ${index + 1}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = remove) { Text("删除", color = red) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field("股票名称", stock.name, { update(stock.copy(name = it)) }, Modifier.weight(1f))
+            Field("代码", stock.code, { update(stock.copy(code = it)) }, Modifier.weight(1f))
+        }
+        var expanded by remember { mutableStateOf(false) }
+        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+            OutlinedTextField(stock.dType, {}, readOnly = true, label = { Text("D类分类") },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+                modifier = Modifier.menuAnchor().fillMaxWidth())
+            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                listOf("D1 突发异动", "D2 双底反转", "D3 下降楔形", "D4 底部横盘突破", "D5 涨停后量价跟踪", "待分类").forEach {
+                    DropdownMenuItem(text = { Text(it) }, onClick = { update(stock.copy(dType = it)); expanded = false })
+                }
+            }
+        }
+        Field("当日走势 / 形态变化", stock.trend, { update(stock.copy(trend = it)) }, Modifier.fillMaxWidth(), "如放量突破、缩量回踩、放量滞涨")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field("成交量变化", stock.volume, { update(stock.copy(volume = it)) }, Modifier.weight(1f), "如较5日均量1.6倍")
+            Field("成交额", stock.amount, { update(stock.copy(amount = it)) }, Modifier.weight(1f), "亿元")
+        }
+        Field("换手率 / 变化", stock.turnover, { update(stock.copy(turnover = it)) }, Modifier.fillMaxWidth(), "如 5.2%，较均值上升")
+        Field("个人判断与风险", stock.judgment, { update(stock.copy(judgment = it)) }, Modifier.fillMaxWidth(), "有利因素、风险、关键支撑压力位", 3)
+        Field("下一交易日观察", stock.nextPlan, { update(stock.copy(nextPlan = it)) }, Modifier.fillMaxWidth(), "需要验证什么？什么情况代表形态失效？", 2)
+    }
+}
+
+@Composable
+private fun Field(label: String, value: String, onValue: (String) -> Unit,
+                  modifier: Modifier = Modifier, hint: String = "", lines: Int = 1) {
+    OutlinedTextField(value, onValue, modifier = modifier.padding(vertical = 4.dp),
+        label = { Text(label, fontSize = 12.sp) },
+        placeholder = { if (hint.isNotBlank()) Text(hint, fontSize = 11.sp) },
+        minLines = lines, maxLines = if (lines == 1) 1 else lines + 2)
+}
+
+@Composable
+private fun SectionCard(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
-        .background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp), content = content)
-}
-@Composable
-private fun Home(list: List<Stock>, open: (Stock) -> Unit) {
-    Head("D类复盘助手", "把每日判断沉淀为可验证的交易经验")
-    LazyColumn {
-        item { CardBox {
-            Text("市场环境", color = muted, fontSize = 12.sp)
-            Text("等待录入今日市场数据", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                MiniStat("跟踪股票", list.size.toString()); MiniStat("今日记录", "0"); MiniStat("待复核", "0")
-            }
-        } }
-        item { Text("重点跟踪", Modifier.padding(18.dp), fontWeight = FontWeight.Bold) }
-        items(list) { s ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
-                .background(Color.White, RoundedCornerShape(14.dp)).clickable { open(s) }.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("${s.name}  ${s.code}", fontWeight = FontWeight.SemiBold)
-                    Text(s.kind, color = muted, fontSize = 11.sp)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(s.pct, color = if (s.pct.startsWith("-")) green else red)
-                    Text(s.volume, color = muted, fontSize = 11.sp)
-                }
-            }
-        }
-        item { CardBox {
-            Text("今日提醒", fontWeight = FontWeight.Bold)
-            Text("先记录市场环境与强势板块，再检查个股量价变化。系统建议仅作复盘参考，不构成买卖信号。",
-                color = muted, fontSize = 13.sp)
-        } }
+        .background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp)) {
+        Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ink)
+        Text(subtitle, color = muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp, bottom = 8.dp))
+        content()
     }
 }
+
 @Composable
-private fun MiniStat(label: String, value: String) {
-    Column { Text(label, color = muted, fontSize = 11.sp); Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+private fun FlowRowCompat(content: @Composable RowScope.() -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), content = content)
 }
+
 @Composable
-private fun Market() {
-    Head("市场复盘", "记录大盘环境与强势板块")
-    LazyColumn {
-        item { CardBox {
-            Text("大盘环境", fontWeight = FontWeight.Bold)
-            Text("今日数据尚未录入", color = muted, fontSize = 13.sp)
-            Text("指数涨跌 · 成交额 · 涨跌家数 · 涨停/跌停", color = muted, fontSize = 12.sp)
-        } }
-        item { Text("强势板块 TOP5", Modifier.padding(18.dp), fontWeight = FontWeight.Bold) }
-        items(listOf("半导体", "人工智能", "光模块", "机器人", "先进封装")) { s ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp)
-                .background(Color.White, RoundedCornerShape(12.dp)).padding(14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(s); Text("待录入", color = muted, fontSize = 12.sp)
+private fun HistoryPage(modifier: Modifier, context: Context, open: (String) -> Unit) {
+    val dates = remember {
+        context.getSharedPreferences("dclass_daily", Context.MODE_PRIVATE).all.keys
+            .filter { it.startsWith("day_") }.map { it.removePrefix("day_") }.sortedDescending()
+    }
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Column(Modifier.fillMaxWidth().background(Color.White).padding(18.dp)) {
+                Text("历史复盘", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = ink)
+                Text("按日期回看当天完整记录，不做跨市场环境关联统计。", fontSize = 12.sp, color = muted)
+            }
+        }
+        if (dates.isEmpty()) item {
+            SectionCard("还没有历史记录", "保存每日复盘后，这里会自动形成日期档案") {
+                Text("先到「每日复盘」填写并保存当天内容。", color = muted, fontSize = 13.sp)
+            }
+        }
+        itemsIndexed(dates) { _, date ->
+            val log = remember(date) { loadLog(context, date) }
+            Card(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(date, fontWeight = FontWeight.Bold)
+                    Text("市场：${log.mood.ifBlank { "未填写" }} · D类股票：${log.stocks.size}只 · 截图：${log.photos.size}张",
+                        color = muted, fontSize = 12.sp)
+                    TextButton(onClick = { open(date) }) { Text("打开当天记录") }
+                }
             }
         }
     }
 }
+
 @Composable
-private fun Discover(add: () -> Unit) {
-    Head("股票发现", "全A股搜索与筛选入口")
-    Column(Modifier.padding(14.dp)) {
-        OutlinedTextField("", {}, enabled = false, modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("股票代码 / 名称（行情源接入后启用）") })
-        CardBox {
-            Text("D类形态分类", fontWeight = FontWeight.Bold)
-            listOf("D1 突发异动型", "D2 双底反转型", "D3 下降楔形型",
-                "D4 底部横盘突破型", "D5 涨停后量价跟踪型").forEach { Text(it, Modifier.padding(vertical = 5.dp)) }
+private fun HelpPage(modifier: Modifier) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Column(Modifier.fillMaxWidth().background(Color.White).padding(18.dp)) {
+                Text("使用说明", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = ink)
+                Text("围绕每日记录建立自己的 D 类交易档案", fontSize = 12.sp, color = muted)
+            }
         }
-        Button(onClick = add, modifier = Modifier.fillMaxWidth()) { Text("手动添加跟踪股票") }
-        Text("全部A股自动搜索需接入合规行情服务。", color = muted, fontSize = 12.sp)
-    }
-}
-@Composable
-private fun Track(stock: Stock, list: List<Stock>, memo: String, save: (String) -> Unit, choose: (Stock) -> Unit) {
-    Head("股票跟踪", "${stock.name} · ${stock.code}")
-    Column {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            list.take(3).forEach { s -> FilterChip(stock.code == s.code, { choose(s) }, label = { Text(s.name, fontSize = 10.sp) }) }
-        }
-        LazyColumn {
-            item { CardBox {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("日K走势", fontWeight = FontWeight.Bold); Text("演示图 · 非真实行情", color = muted, fontSize = 10.sp)
+        item {
+            SectionCard("建议的每日记录顺序", "尽量在收盘后完成") {
+                listOf("1. 先记录大盘温度与主要指数、成交额、涨跌家数。",
+                    "2. 分别填写大涨板块 TOP5 和大跌板块 TOP5。",
+                    "3. 添加当天需要观察的 D 类股票，记录走势、量价、判断和失效条件。",
+                    "4. 上传大盘、板块和个股截图，并写下次日观察重点。",
+                    "5. 点击保存当天复盘；以后从历史记录按日期回看。").forEach {
+                    Text(it, fontSize = 13.sp, color = ink, modifier = Modifier.padding(vertical = 5.dp))
                 }
-                Candles()
-                Text("成交量", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                VolumeBars()
-                Text("真实日K、复权和成交量需接入行情数据服务。", color = muted, fontSize = 10.sp)
-            } }
-            item { CardBox {
-                Text("量价诊断", fontWeight = FontWeight.Bold)
-                Diagnostic("有利变化", "价格与成交量同步增强时，关注突破有效性。", red)
-                Diagnostic("风险因素", "放量但收盘走弱，警惕放量滞涨。", red)
-                Diagnostic("下一步观察", "检查能否守住平台上沿，回踩时是否缩量。", Color(0xFF246BCE))
-                Diagnostic("失效条件", "跌破关键支撑且无法快速收回，重新评估形态。", muted)
-            } }
-            item { CardBox {
-                Text("每日人工复盘", fontWeight = FontWeight.Bold)
-                OutlinedTextField(memo, save, modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
-                    placeholder = { Text("记录今日判断、支撑压力位、次日观察重点……") })
-                Text("当前原型输入仅在运行期间保留。", color = muted, fontSize = 10.sp)
-            } }
+            }
         }
-    }
-}
-@Composable
-private fun Diagnostic(label: String, body: String, color: Color) {
-    Row(Modifier.padding(top = 9.dp), verticalAlignment = Alignment.Top) {
-        Text(label, color = color, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.width(82.dp))
-        Text(body, color = ink, fontSize = 12.sp)
-    }
-}
-@Composable
-private fun Candles() {
-    val v = listOf(48,56,51,66,60,75,68,82,72,91,80,96,88,105,94,116,103,125)
-    Canvas(Modifier.fillMaxWidth().height(180.dp).background(Color(0xFFFBFCFD), RoundedCornerShape(8.dp))) {
-        for (i in 1..4) drawLine(Color(0xFFE9EDF2), Offset(0f, size.height*i/5), Offset(size.width, size.height*i/5), 1f)
-        val gap = size.width / (v.size + 1)
-        v.forEachIndexed { i, n ->
-            val y = size.height - n.toFloat()/140f*size.height*.78f
-            val c = if (i % 3 == 0) red else green
-            drawLine(c, Offset(gap*(i+1), y-12), Offset(gap*(i+1), y+18), 2f)
-            drawRect(c, Offset(gap*(i+1)-4, y), Size(8f, 19f))
+        item {
+            SectionCard("数据与备份提示", "当前阶段的真实能力边界") {
+                Text("本版本已支持本机文字记录与截图复制保存。尚未接入真实行情接口、自动收盘更新、云端同步和PDF/Excel导出。卸载应用或清除应用数据前，请先等待后续版本提供完整备份导出功能。", fontSize = 12.sp, color = muted)
+            }
         }
-        val ma = listOf(.78f,.75f,.72f,.70f,.66f,.62f,.59f,.55f,.52f,.49f,.45f,.42f,.39f,.35f,.32f,.29f,.26f,.23f)
-        for (i in 0 until ma.size-1) drawLine(Color(0xFFE0A12F),
-            Offset(gap*(i+1), size.height*ma[i]), Offset(gap*(i+2), size.height*ma[i+1]), 2.5f)
-    }
-}
-@Composable
-private fun VolumeBars() {
-    val v = listOf(24,32,20,44,35,55,38,63,47,70,51,78,59,67,49,83,62,90)
-    Canvas(Modifier.fillMaxWidth().height(68.dp)) {
-        val gap = size.width/(v.size+1)
-        v.forEachIndexed { i, n ->
-            val h = n/100f*size.height
-            drawRect(if (i%3==0) red else green, Offset(gap*(i+1)-4, size.height-h), Size(8f,h))
-        }
-    }
-}
-@Composable
-private fun Reports() {
-    Head("复盘报告", "按周、月或自定义周期沉淀经验")
-    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("周度复盘", "月度复盘", "D1-D5专项统计", "成功与失败案例", "数据备份与恢复").forEach {
-            CardBox { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(it, fontWeight = FontWeight.SemiBold); Text("待完善", color = muted, fontSize = 12.sp)
-            } }
-        }
-        Text("PDF / Excel / CSV 导出将在后续版本接入。", color = muted, fontSize = 12.sp)
     }
 }
