@@ -9,6 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,10 +23,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -178,9 +184,9 @@ private fun DClassApp() {
     MaterialTheme(colorScheme = lightColorScheme(primary = accent, background = pageBg)) {
         Scaffold(containerColor = pageBg, bottomBar = {
             NavigationBar(containerColor = Color.White) {
-                listOf("每日复盘", "个股追踪", "历史记录", "使用说明").forEachIndexed { i, label ->
+                listOf("每日复盘", "个股追踪", "交易纪律", "历史记录", "使用说明").forEachIndexed { i, label ->
                     NavigationBarItem(selected = tab == i, onClick = { tab = i },
-                        icon = { Text(listOf("▤", "↗", "◷", "ⓘ")[i], fontSize = 18.sp) },
+                        icon = { Text(listOf("▤", "↗", "✓", "◷", "ⓘ")[i], fontSize = 18.sp) },
                         label = { Text(label, fontSize = 11.sp) })
                 }
             }
@@ -205,7 +211,8 @@ private fun DClassApp() {
                     }, saveMessage
                 )
                 1 -> StockTrackPage(Modifier.padding(padding), context)
-                2 -> HistoryPage(Modifier.padding(padding), context) { date -> selectedDate = date; tab = 0 }
+                2 -> TradeDisciplinePage(Modifier.padding(padding), context)
+                3 -> HistoryPage(Modifier.padding(padding), context) { date -> selectedDate = date; tab = 0 }
                 else -> HelpPage(Modifier.padding(padding))
             }
         }
@@ -347,22 +354,43 @@ private fun StockEditor(index: Int, stock: StockLog, update: (StockLog) -> Unit,
 
 @Composable
 private fun PhotoGallery(paths: List<String>, emptyText: String) {
-    if (paths.isEmpty()) {
-        Text(emptyText, color = muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 6.dp))
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            paths.chunked(2).forEach { rowPaths ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    rowPaths.forEach { path ->
-                        val file = File(path)
-                        val bitmap = remember(path) { if (file.exists()) BitmapFactory.decodeFile(path)?.asImageBitmap() else null }
-                        Column(Modifier.weight(1f).background(Color.White, RoundedCornerShape(8.dp)).padding(4.dp)) {
-                            if (bitmap != null) Image(bitmap, null, Modifier.fillMaxWidth().height(112.dp))
-                            Text(file.name, fontSize = 9.sp, color = muted, maxLines = 1)
-                        }
+    var selectedPath by remember { mutableStateOf<String?>(null) }
+    if (paths.isEmpty()) Text(emptyText, color = muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 6.dp))
+    else Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        paths.chunked(2).forEach { rowPaths ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                rowPaths.forEach { path ->
+                    val file = File(path)
+                    val bitmap = remember(path) { if (file.exists()) BitmapFactory.decodeFile(path)?.asImageBitmap() else null }
+                    Column(Modifier.weight(1f).background(Color.White, RoundedCornerShape(8.dp)).padding(4.dp)
+                        .clickable { if (bitmap != null) selectedPath = path }) {
+                        if (bitmap != null) Image(bitmap, null, Modifier.fillMaxWidth().height(112.dp))
+                        Text("点击放大 · " + file.name, fontSize = 9.sp, color = muted, maxLines = 1)
                     }
-                    if (rowPaths.size == 1) Spacer(Modifier.weight(1f))
                 }
+                if (rowPaths.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+    selectedPath?.let { path ->
+        val bitmap = remember(path) { BitmapFactory.decodeFile(path)?.asImageBitmap() }
+        Dialog(onDismissRequest = { selectedPath = null }) {
+            var scale by remember(path) { mutableFloatStateOf(1f) }
+            var offset by remember(path) { mutableStateOf(Offset.Zero) }
+            val transform = rememberTransformableState { zoom, pan, _ ->
+                scale = (scale * zoom).coerceIn(1f, 5f)
+                offset = if (scale <= 1f) Offset.Zero else offset + pan
+            }
+            Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).background(Color(0xFF101418), RoundedCornerShape(12.dp)),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(File(path).name, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                    TextButton(onClick = { scale = 1f; offset = Offset.Zero }) { Text("复位", color = Color.White) }
+                    TextButton(onClick = { selectedPath = null }) { Text("关闭", color = Color.White) }
+                }
+                if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize().padding(8.dp)
+                    .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }
+                    .transformable(transform))
             }
         }
     }
@@ -521,6 +549,110 @@ private fun StockTrackPage(modifier: Modifier, context: Context) {
                         PhotoGallery(stock.photos, "暂无截图")
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
+    val labels = listOf("股票名称", "股票代码", "计划日期", "买点类型", "买入逻辑",
+        "计划买入价", "账户风险预算（元）", "结构参考价", "止损缓冲空间", "初始计划止损价",
+        "当前止损价", "第一止盈目标价", "第二止盈目标价", "实际买入均价", "实际买入股数",
+        "实际卖出均价", "退出原因", "3-5日时间评估 / 后续观察", "交易总结与改进")
+    val fields = remember { mutableStateListOf<String>().apply { repeat(labels.size) { add("") } } }
+    var tradeType by remember { mutableStateOf("缩量回踩") }
+    val stopHistory = remember { mutableStateListOf<String>() }
+    var lastStop by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf<List<String>>(emptyList()) }
+    fun refreshSaved() {
+        val raw = context.getSharedPreferences("dclass_trades", Context.MODE_PRIVATE).getString("records", "[]") ?: "[]"
+        saved = runCatching { val arr = JSONArray(raw); (0 until arr.length()).map { i -> arr.getJSONObject(i).optString("summary") } }.getOrDefault(emptyList())
+    }
+    LaunchedEffect(Unit) { refreshSaved() }
+    val entry = fields[5].toDoubleOrNull()
+    val stop = fields[9].toDoubleOrNull()
+    val risk = fields[6].toDoubleOrNull()
+    val lossPct = if (entry != null && stop != null && entry > 0) (entry - stop) / entry * 100 else null
+    val shares = if (entry != null && stop != null && risk != null && entry > stop && risk > 0) (risk / (entry - stop)).toInt() else null
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
+        item {
+            Column(Modifier.fillMaxWidth().background(Color.White).padding(18.dp)) {
+                Text("交易信号与执行纪律", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ink)
+                Text("先写计划，再记录执行；不符合条件可以选择放弃交易。", fontSize = 12.sp, color = muted)
+            }
+        }
+        item {
+            SectionCard("01  交易计划", "建立买入依据、结构止损与风险预算") {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("缩量回踩", "平台突破").forEach { type ->
+                        FilterChip(selected = tradeType == type, onClick = { tradeType = type }, label = { Text(type) })
+                    }
+                }
+                (0..9).forEach { i ->
+                    Field(labels[i], fields[i], { fields[i] = it }, Modifier.fillMaxWidth(),
+                        if (i == 4) "写明放量启动、回踩确认或平台突破依据" else if (i == 7) "回踩低点或平台上沿等结构参考位" else "")
+                }
+                if (lossPct != null) {
+                    Text("计划止损幅度：" + "%.2f".format(lossPct) + "% · 风险预算估算股数：" + (shares?.toString() ?: "待填写") + "股",
+                        color = if (lossPct > 5) red else green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    if (lossPct > 5) Text("止损幅度超过5%，建议放弃该笔计划，不要为了买入而扩大止损。", color = red, fontSize = 12.sp)
+                }
+                Text("仓位估算仅按风险预算 ÷（计划买入价－初始止损价）计算，未计手续费、税费、滑点及跳空风险。", color = muted, fontSize = 10.sp)
+                Field(labels[10], fields[10], { fields[10] = it }, Modifier.fillMaxWidth(), "当前止损价（只能上移）")
+                OutlinedButton(onClick = {
+                    val candidate = fields[10].toDoubleOrNull()
+                    val previous = (lastStop.ifBlank { fields[9] }).toDoubleOrNull()
+                    if (candidate == null || previous == null) message = "请先填写有效的初始止损价和当前止损价。"
+                    else if (candidate <= previous) message = "止损价只能上移，不能下调；本次未记录。"
+                    else {
+                        val stamp = LocalDate.now().format(dateFmt) + " · " + candidate
+                        stopHistory.add(stamp); lastStop = candidate.toString(); message = "已记录止损上移：" + stamp
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("记录本次止损上移") }
+                stopHistory.forEach { Text("↑ " + it, color = green, fontSize = 11.sp) }
+                (11..12).forEach { i -> Field(labels[i], fields[i], { fields[i] = it }, Modifier.fillMaxWidth()) }
+            }
+        }
+        item {
+            SectionCard("02  实际执行", "记录真实成交，不用计划价格替代实际价格") {
+                (13..16).forEach { i -> Field(labels[i], fields[i], { fields[i] = it }, Modifier.fillMaxWidth()) }
+                Text("纪律检查（保存前自查）", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                var checks by remember { mutableStateOf(List(4) { false }) }
+                listOf("按计划买点执行", "没有下调止损", "按计划止盈 / 退出", "没有冲动追高或随意加仓").forEachIndexed { i, label ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = checks[i], onCheckedChange = { v -> checks = checks.toMutableList().also { it[i] = v } })
+                        Text(label, fontSize = 12.sp, color = ink)
+                    }
+                }
+                Text("本次纪律完成：" + checks.count { it } + " / 4 项", color = accent, fontSize = 12.sp)
+            }
+        }
+        item {
+            SectionCard("03  交易复盘", "关注执行质量与错误原因，不急于给模式下结论") {
+                (17..18).forEach { i -> Field(labels[i], fields[i], { fields[i] = it }, Modifier.fillMaxWidth(),
+                    if (i == 17) "买入后3-5个交易日未走强时重新评估；也记录趋势破坏条件" else "成功原因、失败原因、下一次改进", 3) }
+                Button(onClick = {
+                    val prefs = context.getSharedPreferences("dclass_trades", Context.MODE_PRIVATE)
+                    val arr = runCatching { JSONArray(prefs.getString("records", "[]")) }.getOrDefault(JSONArray())
+                    val summary = fields[0].ifBlank { "未命名股票" } + " · " + fields[1] + " · " + LocalDate.now()
+                    val obj = JSONObject().put("type", tradeType).put("summary", summary)
+                        .put("fields", JSONArray().also { a -> fields.forEach { a.put(it) } })
+                        .put("stopHistory", JSONArray().also { a -> stopHistory.forEach { a.put(it) } })
+                        .put("savedAt", java.time.LocalDateTime.now().toString())
+                    arr.put(obj); prefs.edit().putString("records", arr.toString()).apply()
+                    lastStop = fields[10]; message = "交易计划与复盘已保存到本机。"; refreshSaved()
+                }, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("保存交易记录") }
+                if (message.isNotBlank()) Text(message, color = accent, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("提醒：若有效跌破回踩低点 / 平台结构、放量滞涨、板块退潮或上涨逻辑消失，应重新评估。时间评估不是机械卖出指令。",
+                    color = muted, fontSize = 11.sp)
+            }
+        }
+        item {
+            SectionCard("历史交易记录", "记录保存在本机；样本不足时先记录，不急于统计成功率") {
+                if (saved.isEmpty()) Text("尚无已保存的交易记录。", color = muted, fontSize = 12.sp)
+                saved.asReversed().forEach { Text("• " + it, fontSize = 12.sp, color = ink, modifier = Modifier.padding(vertical = 4.dp)) }
             }
         }
     }
