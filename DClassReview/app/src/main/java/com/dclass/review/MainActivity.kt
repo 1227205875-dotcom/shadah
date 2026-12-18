@@ -2,6 +2,8 @@ package com.dclass.review
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -554,10 +557,77 @@ private fun StockTrackPage(modifier: Modifier, context: Context) {
     }
 }
 
+private fun buildTradeReportPdf(trades: List<JSONObject>, labels: List<String>): ByteArray {
+    val document = PdfDocument()
+    val output = ByteArrayOutputStream()
+    val width = 595
+    val height = 842
+    val body = Paint().apply { isAntiAlias = true; textSize = 11f; color = android.graphics.Color.BLACK }
+    val title = Paint(body).apply { textSize = 18f; isFakeBoldText = true }
+    val section = Paint(body).apply { textSize = 13f; isFakeBoldText = true }
+    var pageNumber = 0
+    var page: PdfDocument.Page? = null
+    var y = 48f
+    fun startPage() {
+        pageNumber++
+        page = document.startPage(PdfDocument.PageInfo.Builder(width, height, pageNumber).create())
+        y = 48f
+    }
+    fun finishPage() { page?.let { document.finishPage(it) }; page = null }
+    fun line(value: String, paint: Paint = body) {
+        val chunks = value.chunked(if (paint.textSize >= 17f) 25 else 48).ifEmpty { listOf("") }
+        chunks.forEach { chunk ->
+            if (page == null) startPage()
+            if (y > height - 48f) { finishPage(); startPage() }
+            page!!.canvas.drawText(chunk, 40f, y, paint)
+            y += if (paint.textSize >= 17f) 30f else 19f
+        }
+    }
+    startPage()
+    line("D类交易复盘报告", title)
+    line("导出日期：" + LocalDate.now().format(dateFmt))
+    line("记录数量：" + trades.size)
+    line("")
+    trades.forEachIndexed { index, trade ->
+        if (index > 0) { finishPage(); startPage() }
+        val fields = trade.optJSONArray("fields") ?: JSONArray()
+        val checks = trade.optJSONArray("checks") ?: JSONArray()
+        val stops = trade.optJSONArray("stopHistory") ?: JSONArray()
+        line((index + 1).toString() + ". " + trade.optString("summary", "未命名交易"), section)
+        line("买点类型：" + trade.optString("type", "未记录"))
+        line("保存时间：" + trade.optString("savedAt", "未知"))
+        if (trade.has("updatedAt")) line("最近修改：" + trade.optString("updatedAt"))
+        line("交易计划、执行与复盘：")
+        for (i in 0 until fields.length()) {
+            val value = fields.optString(i)
+            val label = labels.getOrElse(i) { "" }
+            if (value.isNotBlank() && label.isNotBlank()) line(label + "：" + value)
+        }
+        line("纪律检查：")
+        listOf("按计划买点执行", "没有下调止损", "按计划止盈 / 退出", "没有冲动追高或随意加仓").forEachIndexed { i, labelText ->
+            line((if (i < checks.length() && checks.optBoolean(i)) "✓ " else "○ ") + labelText)
+        }
+        if (stops.length() > 0) {
+            line("止损上移历史：")
+            for (i in 0 until stops.length()) line("↑ " + stops.optString(i))
+        }
+        val buy = fields.optString(13).toDoubleOrNull()
+        val qty = fields.optString(14).toDoubleOrNull()
+        val sell = fields.optString(15).toDoubleOrNull()
+        if (buy != null && qty != null && sell != null) line("粗略已实现盈亏：" + "%.2f".format((sell - buy) * qty) + " 元（未计交易成本）")
+        val revisions = trade.optJSONArray("editHistory")
+        if (revisions != null && revisions.length() > 0) line("历史修改版本：" + revisions.length() + " 次（原版本保留在应用记录中）")
+    }
+    finishPage()
+    document.writeTo(output)
+    document.close()
+    return output.toByteArray()
+}
 @Composable
 private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
-    val labels = listOf("股票名称", "股票代码", "计划日期", "买点类型", "买入逻辑",
-        "计划买入价", "账户风险预算（元）", "结构参考价", "止损缓冲空间", "初始计划止损价",
+    // 保留旧索引以兼容升级前的记录；三个已取消字段不再展示。
+    val labels = listOf("股票名称", "", "", "买点类型", "买入逻辑",
+        "计划买入价", "账户风险预算（元）", "结构参考价", "", "初始计划止损价",
         "当前止损价", "第一止盈目标价", "第二止盈目标价", "实际买入均价", "实际买入股数",
         "实际卖出均价", "退出原因", "3-5日时间评估 / 后续观察", "交易总结与改进")
     val fields = remember { mutableStateListOf<String>().apply { repeat(labels.size) { add("") } } }
@@ -567,6 +637,8 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
     var message by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var selectedTrade by remember { mutableStateOf<String?>(null) }
+    var selectedTradeIndex by remember { mutableIntStateOf(-1) }
+    var editingIndex by remember { mutableIntStateOf(-1) }
     var checks by remember { mutableStateOf(List(4) { false }) }
     fun refreshSaved() {
         val raw = context.getSharedPreferences("dclass_trades", Context.MODE_PRIVATE).getString("records", "[]") ?: "[]"
@@ -576,6 +648,14 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
         }.getOrDefault(emptyList())
     }
     LaunchedEffect(Unit) { refreshSaved() }
+    val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(buildTradeReportPdf(saved, labels)) } ?: error("无法创建文件")
+                message = "复盘报告已导出为 PDF。"
+            }.onFailure { message = "PDF 导出失败：" + (it.message ?: "未知错误") }
+        }
+    }
     val entry = fields[5].toDoubleOrNull()
     val stop = fields[9].toDoubleOrNull()
     val risk = fields[6].toDoubleOrNull()
@@ -595,10 +675,22 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                         FilterChip(selected = tradeType == type, onClick = { tradeType = type }, label = { Text(type) })
                     }
                 }
-                (0..9).forEach { i ->
+                listOf(0, 3, 4, 5, 6, 7).forEach { i ->
                     Field(labels[i], fields[i], { fields[i] = it }, Modifier.fillMaxWidth(),
-                        if (i == 4) "写明放量启动、回踩确认或平台突破依据" else if (i == 7) "回踩低点或平台上沿等结构参考位" else "")
+                        if (i == 4) "写明放量启动、回踩确认或平台突破依据" else if (i == 7) "填写回踩低点或平台上沿等结构参考位" else "")
                 }
+                OutlinedButton(onClick = {
+                    val structuralStop = fields[7].toDoubleOrNull()
+                    if (structuralStop == null || structuralStop <= 0) message = "请先填写有效的结构参考价。"
+                    else if (entry != null && structuralStop >= entry) message = "结构参考价应低于计划买入价，请检查输入。"
+                    else {
+                        fields[9] = structuralStop.toString()
+                        if (fields[10].isBlank()) fields[10] = structuralStop.toString()
+                        message = "已按结构参考价带入初始止损价；请结合个股波动确认是否合理。"
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("按结构参考价自动计算初始止损价") }
+                Field(labels[9], fields[9], { fields[9] = it; if (fields[10].isBlank()) fields[10] = it }, Modifier.fillMaxWidth(), "默认带入结构参考价，可结合走势手动调整")
+                Text("已取消股票代码、计划日期、止损缓冲空间。初始止损默认采用结构参考价，不额外假设缓冲幅度。", color = muted, fontSize = 10.sp)
                 if (lossPct != null) {
                     Text("计划止损幅度：" + "%.2f".format(lossPct) + "% · 风险预算估算股数：" + (shares?.toString() ?: "待填写") + "股",
                         color = if (lossPct > 5) red else green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -640,27 +732,57 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                 Button(onClick = {
                     val prefs = context.getSharedPreferences("dclass_trades", Context.MODE_PRIVATE)
                     val arr = runCatching { JSONArray(prefs.getString("records", "[]")) }.getOrDefault(JSONArray())
-                    val planDate = fields[2].ifBlank { LocalDate.now().format(dateFmt) }
-                    val summary = fields[0].ifBlank { "未命名股票" } + " · " + fields[1] + " · " + planDate
+                    val now = java.time.LocalDateTime.now().toString()
+                    val summary = fields[0].ifBlank { "未命名股票" } + " · " + tradeType
                     val obj = JSONObject().put("type", tradeType).put("summary", summary)
                         .put("fields", JSONArray().also { a -> fields.forEach { a.put(it) } })
                         .put("checks", JSONArray().also { a -> checks.forEach { a.put(it) } })
                         .put("stopHistory", JSONArray().also { a -> stopHistory.forEach { a.put(it) } })
-                        .put("savedAt", java.time.LocalDateTime.now().toString())
-                    arr.put(obj); prefs.edit().putString("records", arr.toString()).apply()
-                    lastStop = fields[10]; message = "交易计划与复盘已保存到本机。"; refreshSaved()
-                }, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("保存交易记录") }
+                    if (editingIndex in 0 until arr.length()) {
+                        val previous = arr.getJSONObject(editingIndex)
+                        val revisions = previous.optJSONArray("editHistory") ?: JSONArray()
+                        revisions.put(JSONObject().put("editedAt", now).put("savedAt", previous.optString("savedAt"))
+                            .put("fields", previous.optJSONArray("fields") ?: JSONArray())
+                            .put("checks", previous.optJSONArray("checks") ?: JSONArray())
+                            .put("stopHistory", previous.optJSONArray("stopHistory") ?: JSONArray())
+                            .put("type", previous.optString("type")))
+                        obj.put("savedAt", previous.optString("savedAt", now)).put("updatedAt", now).put("editHistory", revisions)
+                        arr.put(editingIndex, obj)
+                        message = "交易记录与复盘修改已保存，原版本已留存。"
+                    } else {
+                        obj.put("savedAt", now).put("createdAt", now)
+                        arr.put(obj)
+                        message = "交易计划与复盘已保存到本机。"
+                    }
+                    prefs.edit().putString("records", arr.toString()).apply()
+                    lastStop = fields[10]; editingIndex = -1; refreshSaved()
+                }, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                    Text(if (editingIndex >= 0) "保存交易记录修改" else "保存交易记录")
+                }
+                if (editingIndex >= 0) {
+                    OutlinedButton(onClick = {
+                        editingIndex = -1
+                        fields.indices.forEach { fields[it] = "" }
+                        tradeType = "缩量回踩"; checks = List(4) { false }; stopHistory.clear()
+                        lastStop = ""; message = "已取消编辑。"
+                    }, modifier = Modifier.fillMaxWidth()) { Text("取消编辑") }
+                }
                 if (message.isNotBlank()) Text(message, color = accent, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 Text("提醒：若有效跌破回踩低点 / 平台结构、放量滞涨、板块退潮或上涨逻辑消失，应重新评估。时间评估不是机械卖出指令。",
                     color = muted, fontSize = 11.sp)
             }
         }
         item {
-            SectionCard("历史交易记录", "点击任意一笔，查看当时的交易计划、执行与复盘") {
+            SectionCard("历史交易记录", "支持查看、编辑交易记录与复盘，并导出打印") {
+                OutlinedButton(onClick = {
+                    if (saved.isEmpty()) message = "暂无交易记录可导出。"
+                    else pdfLauncher.launch("D类交易复盘_" + LocalDate.now().format(dateFmt) + ".pdf")
+                }, modifier = Modifier.fillMaxWidth()) { Text("导出全部交易复盘 PDF") }
                 if (saved.isEmpty()) Text("尚无已保存的交易记录。", color = muted, fontSize = 12.sp)
-                saved.asReversed().forEach { trade ->
+                saved.asReversed().forEachIndexed { reversedIndex, trade ->
+                    val recordIndex = saved.lastIndex - reversedIndex
                     Card(
-                        onClick = { selectedTrade = trade.toString() },
+                        onClick = { selectedTrade = trade.toString(); selectedTradeIndex = recordIndex },
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         colors = CardDefaults.cardColors(containerColor = pageBg)
                     ) {
@@ -699,6 +821,17 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("历史交易详情", fontSize = 18.sp, fontWeight = FontWeight.Bold,
                                 color = ink, modifier = Modifier.weight(1f))
+                            TextButton(onClick = {
+                                fields.indices.forEach { fields[it] = savedFields.optString(it) }
+                                tradeType = trade.optString("type", "缩量回踩")
+                                checks = List(4) { i -> i < savedChecks.length() && savedChecks.optBoolean(i) }
+                                stopHistory.clear()
+                                (0 until savedStops.length()).forEach { stopHistory.add(savedStops.optString(it)) }
+                                lastStop = savedFields.optString(10)
+                                editingIndex = selectedTradeIndex
+                                selectedTrade = null
+                                message = "已载入历史记录，可修改交易计划、执行与交易复盘。"
+                            }) { Text("编辑记录 / 复盘") }
                             TextButton(onClick = { selectedTrade = null }) { Text("关闭") }
                         }
                         Text(trade.optString("summary", "未命名交易"), color = muted, fontSize = 12.sp)
@@ -711,7 +844,7 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                                     color = muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
                             }
                             itemsIndexed((0 until savedFields.length()).map { savedFields.optString(it) }) { index, value ->
-                                if (value.isNotBlank()) {
+                                if (value.isNotBlank() && labels.getOrElse(index) { "" }.isNotBlank()) {
                                     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                                         Text(labels.getOrElse(index) { "其他记录" }, color = muted,
                                             fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -752,7 +885,7 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                                 }
                             }
                         }
-                        Text("本页为保存时的历史快照；查看不会修改原交易记录。",
+                        Text("查看不会修改原记录；编辑保存后会保留旧版本，可持续回看修改前的复盘。",
                             color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
