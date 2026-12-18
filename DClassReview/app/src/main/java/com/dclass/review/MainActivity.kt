@@ -742,6 +742,7 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                         val previous = arr.getJSONObject(editingIndex)
                         val revisions = previous.optJSONArray("editHistory") ?: JSONArray()
                         revisions.put(JSONObject().put("editedAt", now).put("savedAt", previous.optString("savedAt"))
+                            .put("summary", previous.optString("summary"))
                             .put("fields", previous.optJSONArray("fields") ?: JSONArray())
                             .put("checks", previous.optJSONArray("checks") ?: JSONArray())
                             .put("stopHistory", previous.optJSONArray("stopHistory") ?: JSONArray())
@@ -792,7 +793,7 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                                 "${trade.optString("type", "未记录买点")} · 保存于 ${trade.optString("savedAt", "时间未知").replace("T", " ")}",
                                 color = muted, fontSize = 11.sp
                             )
-                            Text("点击查看完整交易档案  ›", color = accent, fontSize = 12.sp,
+                            Text("点击查看交易档案与复盘修改历史  ›", color = accent, fontSize = 12.sp,
                                 modifier = Modifier.padding(top = 5.dp))
                         }
                     }
@@ -831,7 +832,7 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                                 editingIndex = selectedTradeIndex
                                 selectedTrade = null
                                 message = "已载入历史记录，可修改交易计划、执行与交易复盘。"
-                            }) { Text("编辑记录 / 复盘") }
+                            }) { Text("编辑本笔交易") }
                             TextButton(onClick = { selectedTrade = null }) { Text("关闭") }
                         }
                         Text(trade.optString("summary", "未命名交易"), color = muted, fontSize = 12.sp)
@@ -884,8 +885,34 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                                         modifier = Modifier.padding(vertical = 3.dp))
                                 }
                             }
+                            val revisions = trade.optJSONArray("editHistory") ?: JSONArray()
+                            if (revisions.length() > 0) {
+                                item {
+                                    Divider(Modifier.padding(vertical = 8.dp))
+                                    Text("本笔交易的复盘修改历史（${revisions.length()} 次）",
+                                        color = ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text("以下是同一笔交易修改前的内容，不会作为新交易出现在历史列表。",
+                                        color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+                                }
+                                itemsIndexed((0 until revisions.length()).map { revisions.getJSONObject(it) }.asReversed()) { _, revision ->
+                                    val oldFields = revision.optJSONArray("fields") ?: JSONArray()
+                                    val oldTimeNote = oldFields.optString(17)
+                                    val oldSummary = oldFields.optString(18)
+                                    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)
+                                        .background(pageBg, RoundedCornerShape(10.dp)).padding(10.dp)) {
+                                        Text("修改于：${revision.optString("editedAt", "时间未知").replace("T", " ")}",
+                                            color = accent, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                                        Text("当时的后续观察 / 时间评估", color = muted, fontSize = 10.sp,
+                                            modifier = Modifier.padding(top = 5.dp))
+                                        Text(oldTimeNote.ifBlank { "当时未填写" }, color = ink, fontSize = 12.sp)
+                                        Text("当时的交易总结与改进", color = muted, fontSize = 10.sp,
+                                            modifier = Modifier.padding(top = 5.dp))
+                                        Text(oldSummary.ifBlank { "当时未填写" }, color = ink, fontSize = 12.sp)
+                                    }
+                                }
+                            }
                         }
-                        Text("查看不会修改原记录；编辑保存后会保留旧版本，可持续回看修改前的复盘。",
+                        Text("编辑保存只更新本笔交易；修改前的复盘版本保留在本详情内，不会新增交易记录。",
                             color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
