@@ -623,7 +623,6 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
             SectionCard("02  实际执行", "记录真实成交，不用计划价格替代实际价格") {
                 (13..16).forEach { i -> Field(labels[i], fields[i], { fields[i] = it }, Modifier.fillMaxWidth()) }
                 Text("纪律检查（保存前自查）", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                var checks by remember { mutableStateOf(List(4) { false }) }
                 listOf("按计划买点执行", "没有下调止损", "按计划止盈 / 退出", "没有冲动追高或随意加仓").forEachIndexed { i, label ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = checks[i], onCheckedChange = { v -> checks = checks.toMutableList().also { it[i] = v } })
@@ -640,9 +639,11 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                 Button(onClick = {
                     val prefs = context.getSharedPreferences("dclass_trades", Context.MODE_PRIVATE)
                     val arr = runCatching { JSONArray(prefs.getString("records", "[]")) }.getOrDefault(JSONArray())
-                    val summary = fields[0].ifBlank { "未命名股票" } + " · " + fields[1] + " · " + LocalDate.now()
+                    val planDate = fields[2].ifBlank { LocalDate.now().format(dateFmt) }
+                    val summary = fields[0].ifBlank { "未命名股票" } + " · " + fields[1] + " · " + planDate
                     val obj = JSONObject().put("type", tradeType).put("summary", summary)
                         .put("fields", JSONArray().also { a -> fields.forEach { a.put(it) } })
+                        .put("checks", JSONArray().also { a -> checks.forEach { a.put(it) } })
                         .put("stopHistory", JSONArray().also { a -> stopHistory.forEach { a.put(it) } })
                         .put("savedAt", java.time.LocalDateTime.now().toString())
                     arr.put(obj); prefs.edit().putString("records", arr.toString()).apply()
@@ -682,6 +683,11 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
         if (trade != null) {
             val savedFields = trade.optJSONArray("fields") ?: JSONArray()
             val savedStops = trade.optJSONArray("stopHistory") ?: JSONArray()
+            val savedChecks = trade.optJSONArray("checks") ?: JSONArray()
+            val buyAvg = savedFields.optString(13).toDoubleOrNull()
+            val buyQty = savedFields.optString(14).toDoubleOrNull()
+            val sellAvg = savedFields.optString(15).toDoubleOrNull()
+            val roughPnl = if (buyAvg != null && buyQty != null && sellAvg != null) (sellAvg - buyAvg) * buyQty else null
             Dialog(onDismissRequest = { selectedTrade = null }) {
                 Surface(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 680.dp),
@@ -711,6 +717,28 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                                         Text(value, color = ink, fontSize = 13.sp)
                                     }
                                 }
+                            }
+                            if (roughPnl != null) {
+                                item {
+                                    Divider(Modifier.padding(vertical = 8.dp))
+                                    Text("粗略已实现盈亏", color = muted, fontSize = 11.sp)
+                                    Text((if (roughPnl >= 0) "+" else "") + "%.2f 元".format(roughPnl),
+                                        color = if (roughPnl >= 0) green else red,
+                                        fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                    Text("按（卖出均价－买入均价）×股数估算，未计手续费、税费、滑点及部分卖出情况。",
+                                        color = muted, fontSize = 10.sp)
+                                }
+                            }
+                            item {
+                                Divider(Modifier.padding(vertical = 8.dp))
+                                Text("纪律检查记录", color = ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                listOf("按计划买点执行", "没有下调止损", "按计划止盈 / 退出", "没有冲动追高或随意加仓")
+                                    .forEachIndexed { index, label ->
+                                        val checked = index < savedChecks.length() && savedChecks.optBoolean(index)
+                                        Text((if (checked) "✓ " else "○ ") + label,
+                                            color = if (checked) green else muted, fontSize = 12.sp,
+                                            modifier = Modifier.padding(vertical = 2.dp))
+                                    }
                             }
                             if (savedStops.length() > 0) {
                                 item {
