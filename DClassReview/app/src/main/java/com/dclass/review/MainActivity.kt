@@ -567,6 +567,7 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
     var message by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var selectedTrade by remember { mutableStateOf<String?>(null) }
+    var checks by remember { mutableStateOf(List(4) { false }) }
     fun refreshSaved() {
         val raw = context.getSharedPreferences("dclass_trades", Context.MODE_PRIVATE).getString("records", "[]") ?: "[]"
         saved = runCatching {
