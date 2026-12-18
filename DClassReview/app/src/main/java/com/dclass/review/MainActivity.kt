@@ -889,69 +889,80 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                             }
                             val revisions = trade.optJSONArray("editHistory") ?: JSONArray()
                             if (revisions.length() > 0) {
+                                val versions = (0 until revisions.length()).map { revisions.getJSONObject(it) } + trade
                                 item {
                                     Divider(Modifier.padding(vertical = 8.dp))
-                                    Text("本笔交易的复盘修改历史（${revisions.length()} 次）",
+                                    Text("复盘版本对比（${versions.size} 个版本）",
                                         color = ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                    Text("以下是同一笔交易修改前的内容，不会作为新交易出现在历史列表。",
-                                        color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
-                                }
-                                itemsIndexed((0 until revisions.length()).map { it }.asReversed()) { _, revisionIndex ->
-                                    val before = revisions.getJSONObject(revisionIndex)
-                                    val after = if (revisionIndex + 1 < revisions.length()) {
-                                        revisions.getJSONObject(revisionIndex + 1)
-                                    } else trade
-                                    val beforeFields = before.optJSONArray("fields") ?: JSONArray()
-                                    val afterFields = after.optJSONArray("fields") ?: JSONArray()
-                                    val changedFields = (0 until maxOf(beforeFields.length(), afterFields.length()))
-                                        .filter { beforeFields.optString(it) != afterFields.optString(it) }
-                                    val typeChanged = before.optString("type") != after.optString("type")
-                                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                                        Text("修改时间：${before.optString("editedAt", "时间未知").replace("T", " ")}",
-                                            color = accent, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
-                                        if (changedFields.isEmpty() && !typeChanged) {
-                                            Text("本次没有可对比的栏位变化。", color = muted, fontSize = 12.sp,
-                                                modifier = Modifier.padding(top = 6.dp))
-                                        } else {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Column(
-                                                    Modifier.width(220.dp).background(pageBg, RoundedCornerShape(10.dp)).padding(10.dp)
-                                                ) {
-                                                    Text("修改前", color = muted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                                    if (typeChanged) {
-                                                        Text("买点类型", color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp))
-                                                        Text(before.optString("type", "未记录"), color = ink, fontSize = 12.sp)
-                                                    }
-                                                    changedFields.forEach { fieldIndex ->
-                                                        Text(labels.getOrElse(fieldIndex) { "其他记录" }, color = muted,
-                                                            fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp))
-                                                        Text(beforeFields.optString(fieldIndex).ifBlank { "当时未填写" },
-                                                            color = ink, fontSize = 12.sp)
-                                                    }
+                                    Text("每个版本占一列，按 V1、V2、V3 顺序横向对照；不再重复展示每次修改前后。",
+                                        color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp, bottom = 8.dp))
+                                    Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                        Row(verticalAlignment = Alignment.Top) {
+                                            Column(Modifier.width(104.dp).padding(6.dp)) {
+                                                Text("对比项目", color = muted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                            }
+                                            versions.forEachIndexed { versionIndex, version ->
+                                                val versionTime = when {
+                                                    versionIndex == 0 -> version.optString("createdAt", version.optString("savedAt"))
+                                                    versionIndex < revisions.length() -> revisions.optJSONObject(versionIndex - 1)?.optString("editedAt", "") ?: ""
+                                                    else -> trade.optString("updatedAt", trade.optString("savedAt"))
                                                 }
-                                                Column(
-                                                    Modifier.width(220.dp).background(Color(0xFFEAF3EF), RoundedCornerShape(10.dp)).padding(10.dp)
-                                                ) {
-                                                    Text("修改后", color = green, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                                    if (typeChanged) {
-                                                        Text("买点类型", color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp))
-                                                        Text(after.optString("type", "未记录"), color = ink, fontSize = 12.sp)
+                                                Column(Modifier.width(190.dp).background(
+                                                    if (versionIndex == versions.lastIndex) Color(0xFFEAF3EF) else pageBg,
+                                                    RoundedCornerShape(8.dp)
+                                                ).padding(8.dp)) {
+                                                    Text("V${versionIndex + 1}", color = if (versionIndex == versions.lastIndex) green else accent,
+                                                        fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                    Text(versionTime.replace("T", " ").take(16).ifBlank { "时间未记录" },
+                                                        color = muted, fontSize = 10.sp)
+                                                }
+                                            }
+                                        }
+                                        Divider(Modifier.padding(vertical = 5.dp))
+                                        val versionFields = versions.map { it.optJSONArray("fields") ?: JSONArray() }
+                                        val fieldIndexes = (0 until labels.size).filter { index ->
+                                            labels.getOrElse(index) { "" }.isNotBlank() &&
+                                                versionFields.any { it.optString(index).isNotBlank() }
+                                        }
+                                        val rows = listOf(-1) + fieldIndexes + listOf(-2, -3)
+                                        rows.forEach { fieldIndex ->
+                                            Row(verticalAlignment = Alignment.Top) {
+                                                val rowLabel = when (fieldIndex) {
+                                                    -1 -> "买点类型"
+                                                    -2 -> "纪律检查"
+                                                    -3 -> "止损上移记录"
+                                                    else -> labels.getOrElse(fieldIndex) { "其他记录" }
+                                                }
+                                                Column(Modifier.width(104.dp).padding(6.dp)) {
+                                                    Text(rowLabel, color = muted, fontWeight = FontWeight.SemiBold, fontSize = 10.sp)
+                                                }
+                                                versions.forEachIndexed { versionIndex, version ->
+                                                    val cellText = when (fieldIndex) {
+                                                        -1 -> version.optString("type", "未记录")
+                                                        -2 -> {
+                                                            val checksForVersion = version.optJSONArray("checks") ?: JSONArray()
+                                                            listOf("按计划买点", "未下调止损", "按计划退出", "未冲动交易")
+                                                                .mapIndexedNotNull { i, label -> if (i < checksForVersion.length() && checksForVersion.optBoolean(i)) "✓ $label" else null }
+                                                                .joinToString("\n").ifBlank { "未记录" }
+                                                        }
+                                                        -3 -> {
+                                                            val stopsForVersion = version.optJSONArray("stopHistory") ?: JSONArray()
+                                                            (0 until stopsForVersion.length()).map { "↑ " + stopsForVersion.optString(it) }
+                                                                .joinToString("\n").ifBlank { "未记录" }
+                                                        }
+                                                        else -> versionFields[versionIndex].optString(fieldIndex).ifBlank { "—" }
                                                     }
-                                                    changedFields.forEach { fieldIndex ->
-                                                        Text(labels.getOrElse(fieldIndex) { "其他记录" }, color = muted,
-                                                            fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp))
-                                                        Text(afterFields.optString(fieldIndex).ifBlank { "当时未填写" },
-                                                            color = ink, fontSize = 12.sp)
+                                                    Column(Modifier.width(190.dp).padding(6.dp)) {
+                                                        Text(cellText, color = if (cellText == "—" || cellText == "未记录") muted else ink,
+                                                            fontSize = 11.sp)
                                                     }
                                                 }
                                             }
-                                            Text("左右滑动可完整查看前后内容；未变化的栏位已自动省略。",
-                                                color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                                            Divider(color = Color(0xFFE9EDF1))
                                         }
                                     }
+                                    Text("手机上可左右滑动查看全部版本；V${versions.size} 为当前最新版本。",
+                                        color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
                                 }
                             }
                         }
