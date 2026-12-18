@@ -244,7 +244,7 @@ private fun DailyPage(
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 18.dp, vertical = 16.dp)) {
-                Text("D类每日复盘", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = ink)
+                Text("柚子养成", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = ink)
                 Text("一天一页 · 市场、板块、个股、量价与截图", fontSize = 12.sp, color = muted)
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
