@@ -565,10 +565,14 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
     val stopHistory = remember { mutableStateListOf<String>() }
     var lastStop by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
-    var saved by remember { mutableStateOf<List<String>>(emptyList()) }
+    var saved by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var selectedTrade by remember { mutableStateOf<String?>(null) }
     fun refreshSaved() {
         val raw = context.getSharedPreferences("dclass_trades", Context.MODE_PRIVATE).getString("records", "[]") ?: "[]"
-        saved = runCatching { val arr = JSONArray(raw); (0 until arr.length()).map { i -> arr.getJSONObject(i).optString("summary") } }.getOrDefault(emptyList())
+        saved = runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i -> arr.getJSONObject(i) }
+        }.getOrDefault(emptyList())
     }
     LaunchedEffect(Unit) { refreshSaved() }
     val entry = fields[5].toDoubleOrNull()
@@ -650,9 +654,79 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
             }
         }
         item {
-            SectionCard("历史交易记录", "记录保存在本机；样本不足时先记录，不急于统计成功率") {
+            SectionCard("历史交易记录", "点击任意一笔，查看当时的交易计划、执行与复盘") {
                 if (saved.isEmpty()) Text("尚无已保存的交易记录。", color = muted, fontSize = 12.sp)
-                saved.asReversed().forEach { Text("• " + it, fontSize = 12.sp, color = ink, modifier = Modifier.padding(vertical = 4.dp)) }
+                saved.asReversed().forEach { trade ->
+                    Card(
+                        onClick = { selectedTrade = trade.toString() },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        colors = CardDefaults.cardColors(containerColor = pageBg)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                            Text(trade.optString("summary", "未命名交易"), fontWeight = FontWeight.SemiBold, color = ink)
+                            Text(
+                                "${trade.optString("type", "未记录买点")} · 保存于 ${trade.optString("savedAt", "时间未知").replace("T", " ")}",
+                                color = muted, fontSize = 11.sp
+                            )
+                            Text("点击查看完整交易档案  ›", color = accent, fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 5.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    selectedTrade?.let { rawTrade ->
+        val trade = runCatching { JSONObject(rawTrade) }.getOrNull()
+        if (trade != null) {
+            val savedFields = trade.optJSONArray("fields") ?: JSONArray()
+            val savedStops = trade.optJSONArray("stopHistory") ?: JSONArray()
+            Dialog(onDismissRequest = { selectedTrade = null }) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 680.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.White
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("历史交易详情", fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                                color = ink, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { selectedTrade = null }) { Text("关闭") }
+                        }
+                        Text(trade.optString("summary", "未命名交易"), color = muted, fontSize = 12.sp)
+                        Divider(Modifier.padding(vertical = 8.dp))
+                        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+                            item {
+                                Text("买点类型：${trade.optString("type", "未记录")}",
+                                    color = accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("保存时间：${trade.optString("savedAt", "未知").replace("T", " ")}",
+                                    color = muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                            }
+                            itemsIndexed((0 until savedFields.length()).map { savedFields.optString(it) }) { index, value ->
+                                if (value.isNotBlank()) {
+                                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                                        Text(labels.getOrElse(index) { "其他记录" }, color = muted,
+                                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(value, color = ink, fontSize = 13.sp)
+                                    }
+                                }
+                            }
+                            if (savedStops.length() > 0) {
+                                item {
+                                    Divider(Modifier.padding(vertical = 8.dp))
+                                    Text("止损上移历史", color = ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                }
+                                itemsIndexed((0 until savedStops.length()).map { savedStops.optString(it) }) { _, stopRecord ->
+                                    Text("↑ $stopRecord", color = green, fontSize = 12.sp,
+                                        modifier = Modifier.padding(vertical = 3.dp))
+                                }
+                            }
+                        }
+                        Text("本页为保存时的历史快照；查看不会修改原交易记录。",
+                            color = muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
             }
         }
     }
