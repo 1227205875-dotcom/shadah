@@ -640,6 +640,7 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
     var saved by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var selectedTrade by remember { mutableStateOf<String?>(null) }
     var selectedTradeIndex by remember { mutableIntStateOf(-1) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     var editingIndex by remember { mutableIntStateOf(-1) }
     var checks by remember { mutableStateOf(List(4) { false }) }
     fun refreshSaved() {
@@ -734,6 +735,10 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                 Button(onClick = {
                     val prefs = context.getSharedPreferences("dclass_trades", Context.MODE_PRIVATE)
                     val arr = runCatching { JSONArray(prefs.getString("records", "[]")) }.getOrDefault(JSONArray())
+                    if (editingIndex >= 0 && editingIndex !in 0 until arr.length()) {
+                        message = "原交易记录已不存在，本次未新增记录。请重新从历史记录进入编辑。"
+                        return@Button
+                    }
                     val now = java.time.LocalDateTime.now().toString()
                     val summary = fields[0].ifBlank { "未命名股票" } + " · " + tradeType
                     val obj = JSONObject().put("type", tradeType).put("summary", summary)
@@ -835,6 +840,7 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
                                 selectedTrade = null
                                 message = "已载入历史记录，可修改交易计划、执行与交易复盘。"
                             }) { Text("编辑本笔交易") }
+                            TextButton(onClick = { showDeleteConfirm = true }) { Text("删除", color = red) }
                             TextButton(onClick = { selectedTrade = null }) { Text("关闭") }
                         }
                         Text(trade.optString("summary", "未命名交易"), color = muted, fontSize = 12.sp)
@@ -973,6 +979,38 @@ private fun TradeDisciplinePage(modifier: Modifier, context: Context) {
             }
         }
     }
+    if (showDeleteConfirm) {
+        val deleteSummary = runCatching { JSONObject(selectedTrade ?: "{}").optString("summary", "这笔交易") }
+            .getOrDefault("这笔交易")
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("删除这笔历史交易？") },
+            text = { Text("将删除“$deleteSummary”及其全部 V1、V2、V3 复盘修改历史。删除后无法恢复，请确认。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val prefs = context.getSharedPreferences("dclass_trades", Context.MODE_PRIVATE)
+                    val arr = runCatching { JSONArray(prefs.getString("records", "[]")) }.getOrDefault(JSONArray())
+                    if (selectedTradeIndex in 0 until arr.length()) {
+                        arr.remove(selectedTradeIndex)
+                        prefs.edit().putString("records", arr.toString()).apply()
+                        if (editingIndex == selectedTradeIndex) editingIndex = -1
+                        message = "已删除该笔交易及其全部复盘版本。"
+                        refreshSaved()
+                    } else {
+                        message = "未找到这笔交易，列表已刷新。"
+                        refreshSaved()
+                    }
+                    selectedTrade = null
+                    selectedTradeIndex = -1
+                    showDeleteConfirm = false
+                }) { Text("确认删除", color = red) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") }
+            }
+        )
+    }
+
 }
 
 @Composable
